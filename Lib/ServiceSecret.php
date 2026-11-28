@@ -78,6 +78,41 @@ final class ServiceSecret
     }
 
     /**
+     * upgrade() с owner id, посчитанным так же, как в installDB, из значений самой модели.
+     * $fallbackSeed — moduleUniqueID|remote base dir.
+     */
+    public static function upgradeForInstall(object $settings, string $fallbackSeed): void
+    {
+        self::upgrade($settings, self::currentTunnelOwnerId(
+            (string)($settings->tunnel_owner_id ?? ''),
+            (string)($settings->nats_password ?? ''),
+            $fallbackSeed
+        ));
+    }
+
+    /**
+     * transferOldSettings: копирует в $settings значения старой строки $oldSettings (только по
+     * существующим полям модели), затем заново применяет upgradeForInstall: старый md5
+     * nats_password не должен откатывать ротацию, сделанную в installDB. В legacy_compatible
+     * старый пароль сохраняется (он нужен старым клиентам), в strict — меняется, а owner id
+     * фиксируется от копируемого значения. $fallbackSeedFor($settings) — seed moduleUniqueID|remote base dir
+     * по значениям после копирования (remote_bin_dir тоже мог прийти из старой строки).
+     */
+    public static function mergeOldSettings(object $settings, array $oldSettings, callable $fallbackSeedFor): void
+    {
+        $keys = [];
+        foreach ($settings as $key => $value) {
+            $keys[] = $key;
+        }
+        foreach ($keys as $key) {
+            if (isset($oldSettings[$key])) {
+                $settings->$key = $oldSettings[$key];
+            }
+        }
+        self::upgradeForInstall($settings, (string)$fallbackSeedFor($settings));
+    }
+
+    /**
      * Действующий owner id туннеля VPS (логика AmigoDaemons::getRemoteTunnelOwnerId): сохранённый
      * tunnel_owner_id, иначе вывод из nats_password, а без него — из $fallbackSeed
      * (moduleUniqueID|remote base dir).

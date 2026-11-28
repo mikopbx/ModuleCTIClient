@@ -71,6 +71,11 @@ $ctl = file_get_contents(dirname(__DIR__) . '/App/Controllers/ModuleCTIClientCon
 if (strpos($ctl, '$this->view->autoSettingsValue = $this->autoSettingsValue($settings, $integration);') === false) {
     throw new \Exception('indexAction must build the code via autoSettingsValue');
 }
+// Пустой корень: блок автонастроек (подпись и textarea) в шаблоне целиком под {% if autoSettingsValue != '' %}.
+$view = file_get_contents(dirname(__DIR__) . '/App/Views/index.volt');
+if (!preg_match("/\{% if autoSettingsValue != '' %\}\s*<div class=\"field only-auto-settings\">.*?<textarea[^>]*auto_settings_value.*?<\/textarea>\s*<\/div>\s*\{% endif %\}/s", $view)) {
+    throw new \Exception('index.volt: auto settings block must be wrapped in {% if autoSettingsValue != \'\' %}');
+}
 if (isset($argv[1])) {
     file_put_contents($argv[1], json_encode($fixtures));
 }

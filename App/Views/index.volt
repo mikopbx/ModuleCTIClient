@@ -188,10 +188,13 @@
             </div>
         </div>
 
+        {# PT-1159: без корня кредов код автонастройки пуст — блок целиком не показываем #}
+        {% if autoSettingsValue != '' %}
         <div class="field only-auto-settings">
             <label for="auto_settings_value">{{ t._('mod_cti_AutoSettingsData') }}</label>
             <textarea  name="auto_settings_value" readonly style="overflow: hidden; overflow-wrap: break-word; resize: horizontal; height: 134px;" spellcheck="false">{{ autoSettingsValue }}</textarea>
         </div>
+        {% endif %}
 
 
         <div class="grouped fields only-manual-settings">

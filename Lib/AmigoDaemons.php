@@ -483,6 +483,11 @@ class AmigoDaemons extends Injectable
                 if (!$model) {
                     return false;
                 }
+                // Корень уже записан параллельно (installDB, другой воркер) и от него могли выдать
+                // креды: не перезаписываем и не публикуем nats.conf с другим корнем (fail-closed).
+                if (trim((string)$model->service_secret) !== '') {
+                    return false;
+                }
                 $model->service_secret = $value;
                 return $model->save() === true;
             }

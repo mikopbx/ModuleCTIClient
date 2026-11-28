@@ -85,6 +85,50 @@ $model = (object)$before;
 ServiceSecret::upgrade($model, 'owner');
 expectSame($before, (array)$model, 'upgrade strong strict: unchanged', $failures);
 
+// upgradeForInstall: owner id считается так же, как в installDB (stored → nats → fallback seed).
+$seed = 'ModuleCTIClient|/opt/mikopbx-cti';
+$model = (object)array('nats_password' => $weak, 'security_mode' => 'strict', 'service_secret' => '', 'tunnel_owner_id' => '');
+ServiceSecret::upgradeForInstall($model, $seed);
+expectSame(ServiceSecret::tunnelOwnerId($weak), $model->tunnel_owner_id, 'upgradeForInstall: owner id from old nats', $failures);
+if ($model->nats_password === $weak || !preg_match('/^[a-f0-9]{64}$/D', $model->service_secret)) { $failures[] = 'upgradeForInstall: not upgraded'; }
+
+// mergeOldSettings (transferOldSettings): старая строка m_ModuleCTIClient не откатывает ротацию.
+// Свежая строка installDB: уже ротированный nats_password и корень; старая — md5 и ключи без service_secret.
+$fresh = static function (string $mode) {
+    return (object)array('nats_password' => str_repeat('d', 64), 'security_mode' => $mode, 'service_secret' => str_repeat('e', 64),
+        'tunnel_owner_id' => '', 'remote_bin_dir' => '', 'database' => '');
+};
+$seedFor = static function ($merged) { return 'ModuleCTIClient|' . ($merged->remote_bin_dir !== '' ? $merged->remote_bin_dir : '/opt/mikopbx-cti'); };
+$old = array('nats_password' => $weak, 'security_mode' => 'strict', 'database' => 'old-db', 'unknown_column' => 'x');
+$model = $fresh('strict');
+ServiceSecret::mergeOldSettings($model, $old, $seedFor);
+if ($model->nats_password === $weak || !preg_match('/^[a-f0-9]{64}$/D', $model->nats_password)) { $failures[] = 'merge strict: weak old nats_password restored'; }
+expectSame(ServiceSecret::tunnelOwnerId($weak), $model->tunnel_owner_id, 'merge strict: owner id from copied old nats_password', $failures);
+expectSame(str_repeat('e', 64), $model->service_secret, 'merge strict: service_secret kept', $failures);
+expectSame('old-db', $model->database, 'merge strict: other fields copied', $failures);
+if (property_exists($model, 'unknown_column')) { $failures[] = 'merge: foreign column copied'; }
+// legacy_compatible: старый nats_password нужен старым клиентам — сохраняется.
+$old['security_mode'] = 'legacy_compatible';
+$model = $fresh('strict');
+ServiceSecret::mergeOldSettings($model, $old, $seedFor);
+expectSame($weak, $model->nats_password, 'merge legacy: old nats_password kept for legacy clients', $failures);
+expectSame('', $model->tunnel_owner_id, 'merge legacy: owner id untouched', $failures);
+// Старая строка без security_mode: у новой строки strict сохраняется, слабый пароль ротируется.
+unset($old['security_mode']);
+$model = $fresh('strict');
+ServiceSecret::mergeOldSettings($model, $old, $seedFor);
+if ($model->nats_password === $weak) { $failures[] = 'merge without old mode: weak nats_password restored'; }
+// Уже сохранённый tunnel_owner_id важнее.
+$model = $fresh('strict'); $model->tunnel_owner_id = 'kept-owner';
+ServiceSecret::mergeOldSettings($model, array('nats_password' => $weak), $seedFor);
+expectSame('kept-owner', $model->tunnel_owner_id, 'merge: stored owner id kept', $failures);
+
+// Склейка: transferOldSettings обязан вызывать mergeOldSettings, а не копировать поля сам.
+$setup = (string)file_get_contents(dirname(__DIR__) . '/Setup/PbxExtensionSetup.php');
+if (!preg_match('/function transferOldSettings\(\).*?ServiceSecret::mergeOldSettings\(.*?->save\(\)/s', $setup)) {
+    $failures[] = 'transferOldSettings does not call ServiceSecret::mergeOldSettings before save()';
+}
+
 // Креды интеграции 1С: от service_secret, не от nats_password.
 expectSame(null, ServiceRoleCredentials::integration(''), 'integration empty root', $failures);
 $root = str_repeat('c', 64);

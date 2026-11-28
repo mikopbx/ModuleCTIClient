@@ -99,6 +99,22 @@ try {
     if ($message !== 'Cannot persist service secret') { $failures[] = 'missing model: expected RuntimeException, got ' . var_export($message, true); }
     if (file_get_contents($dirs['confDir'] . '/nats.conf') !== 'previous-nats') { $failures[] = 'missing model: nats.conf was modified'; }
 
+    // Гонка: в БД уже другой service_secret (его выдал параллельный installDB/воркер) —
+    // не перезаписываем и не публикуем nats.conf с иным корнем (fail-closed).
+    $other = str_repeat('f', 64);
+    $model = new \Modules\ModuleCTIClient\Models\ModuleCTIClient();
+    $model->nats_password = str_repeat('a', 64);
+    $model->service_secret = $other;
+    \Modules\ModuleCTIClient\Models\ModuleCTIClient::$next = $model;
+    setGeneratorSettings($d, array('cti_tls_hostname' => 'pbx.test', 'security_mode' => 'strict', 'debug_mode' => 0,
+        'nats_password' => str_repeat('a', 64), 'service_secret' => '', 'auto_settings_mode' => 1, 'web_service_mode' => 0, 'saaskey' => 'synthetic'));
+    file_put_contents($dirs['confDir'] . '/nats.conf', 'previous-nats');
+    $message = null;
+    try { invokeGenerator($d, 'generateNatsConf'); } catch (\RuntimeException $e) { $message = $e->getMessage(); }
+    if ($message !== 'Cannot persist service secret') { $failures[] = 'existing secret in DB: expected RuntimeException, got ' . var_export($message, true); }
+    if (file_get_contents($dirs['confDir'] . '/nats.conf') !== 'previous-nats') { $failures[] = 'existing secret in DB: nats.conf was modified'; }
+    if ($model->service_secret !== $other || $model->saves !== 0) { $failures[] = 'existing secret in DB: stored service_secret was overwritten'; }
+
     // Owner id туннеля VPS: сохранённый tunnel_owner_id важнее вывода из nats_password.
     setGeneratorSettings($d, array('nats_password' => str_repeat('b', 64), 'tunnel_owner_id' => 'persisted-owner'));
     if (invokeGenerator($d, 'getRemoteTunnelOwnerId') !== 'persisted-owner') { $failures[] = 'tunnel_owner_id not preferred'; }

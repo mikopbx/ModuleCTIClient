@@ -86,11 +86,10 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
                     $settings->service_secret = $storedSecret;
                 }
             }
-            ServiceSecret::upgrade($settings, ServiceSecret::currentTunnelOwnerId(
-                (string)$settings->tunnel_owner_id,
-                (string)$settings->nats_password,
+            ServiceSecret::upgradeForInstall(
+                $settings,
                 $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($settings->remote_bin_dir)
-            ));
+            );
 
             // Приложение для авторизации внешней панели.
             $record = Extensions::findFirst('number="' . $this->number . '"');
@@ -199,11 +198,15 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
         if ( ! $settings) {
             $settings = new ModuleCTIClient();
         }
-        foreach ($settings as $key => $value) {
-            if (isset($oldSettings[$key])) {
-                $settings->$key = $oldSettings[$key];
+        // PT-1159: копирование старой строки не должно откатывать ротацию nats_password из installDB
+        // (старый md5 вернул бы слабый мастер-пароль в strict): после копирования upgrade применяется заново.
+        ServiceSecret::mergeOldSettings(
+            $settings,
+            (array)$oldSettings,
+            function ($merged) {
+                return $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($merged->remote_bin_dir);
             }
-        }
+        );
         if ($settings->save()) {
             $this->db->dropTable('m_ModuleCTIClient');
         } else {
