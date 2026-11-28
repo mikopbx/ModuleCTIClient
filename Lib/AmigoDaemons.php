@@ -461,8 +461,11 @@ class AmigoDaemons extends Injectable
         $natsPassword = NatsPassword::ensure(
             (string)($this->module_settings['nats_password'] ?? ''),
             function (string $value): bool {
-                $model = Models\ModuleCTIClient::findFirst();
-                if ($model === false) { return false; }
+                // Models\... разрешался относительно namespace Lib; findFirst() даёт null/false без записи.
+                $model = ModuleCTIClient::findFirst();
+                if (!$model) {
+                    return false;
+                }
                 $model->nats_password = $value;
                 return $model->save() === true;
             }
