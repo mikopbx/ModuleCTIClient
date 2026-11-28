@@ -44,7 +44,8 @@ final class ServiceSecret
 
     /**
      * Новые значения полей модели при ротации. Owner id туннеля VPS фиксируется до смены
-     * nats_password, иначе блокировка reverse-forward на VPS сочтёт АТС чужой.
+     * nats_password, иначе блокировка reverse-forward на VPS сочтёт АТС чужой. $currentOwnerId —
+     * действующий id (currentTunnelOwnerId); вывод из $currentNats — только запасной путь.
      */
     public static function rotation(string $currentNats, string $currentOwnerId): array
     {
@@ -54,7 +55,47 @@ final class ServiceSecret
         ];
     }
 
-    /** Несекретный owner id блокировки туннеля VPS (формула getRemoteTunnelOwnerId). */
+    /** Применяет rotation() к модели настроек (installDB, saveAction). */
+    public static function applyRotation(object $settings, string $currentOwnerId): void
+    {
+        $rotation = self::rotation((string)($settings->nats_password ?? ''), $currentOwnerId);
+        $settings->nats_password = $rotation['nats_password'];
+        $settings->tunnel_owner_id = $rotation['tunnel_owner_id'];
+    }
+
+    /**
+     * Миграция при установке/обновлении (installDB): создать отсутствующий service_secret,
+     * в strict сменить слабый nats_password. В legacy_compatible nats_password не трогается.
+     */
+    public static function upgrade(object $settings, string $currentOwnerId): void
+    {
+        if ((string)($settings->service_secret ?? '') === '') {
+            $settings->service_secret = self::generate();
+        }
+        if (self::needsNatsRotation((string)($settings->nats_password ?? ''), $settings->security_mode ?? null)) {
+            self::applyRotation($settings, $currentOwnerId);
+        }
+    }
+
+    /**
+     * Действующий owner id туннеля VPS (логика AmigoDaemons::getRemoteTunnelOwnerId): сохранённый
+     * tunnel_owner_id, иначе вывод из nats_password, а без него — из $fallbackSeed
+     * (moduleUniqueID|remote base dir).
+     */
+    public static function currentTunnelOwnerId(string $storedOwnerId, string $natsPassword, string $fallbackSeed): string
+    {
+        $storedOwnerId = trim($storedOwnerId);
+        if ($storedOwnerId !== '') {
+            return $storedOwnerId;
+        }
+        $seed = trim($natsPassword);
+        if ($seed === '') {
+            $seed = $fallbackSeed;
+        }
+        return self::tunnelOwnerId($seed);
+    }
+
+    /** Несекретный owner id блокировки туннеля VPS. */
     public static function tunnelOwnerId(string $seed): string
     {
         return substr(hash('sha256', 'cti-tunnel-owner-v1|' . $seed), 0, 32);

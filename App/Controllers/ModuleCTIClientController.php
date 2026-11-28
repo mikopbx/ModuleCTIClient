@@ -251,8 +251,9 @@ class ModuleCTIClientController extends BaseController
         // на старом бинарнике — тогда переменная null и строка в UI скрыта).
         $this->view->legacyTelemetry = \Modules\ModuleCTIClient\Lib\SecurityStatus::readTelemetry(null, $serviceSecret);
         // Креды интеграции 1С для отображения администратору (из service_secret, null без корня).
-        $this->view->integrationCredentials = \Modules\ModuleCTIClient\Lib\ServiceRoleCredentials::integration($serviceSecret);
-        $this->view->autoSettingsValue = $this->generateAutoSettingsString($settings);
+        $integration = \Modules\ModuleCTIClient\Lib\ServiceRoleCredentials::integration($serviceSecret);
+        $this->view->integrationCredentials = $integration;
+        $this->view->autoSettingsValue = $this->autoSettingsValue($settings, $integration);
 
         // Mask secrets before passing to form
         $this->maskSecretFields($settings);
@@ -346,13 +347,23 @@ class ModuleCTIClientController extends BaseController
     }
 
     /**
+     * Код автонастройки для страницы. Без корня service_secret (до первой генерации
+     * конфигов) код не строится — неполный код без кредов 1С не применит.
+     */
+    private function autoSettingsValue(ModuleCTIClient $dataSet, ?array $integration): string
+    {
+        return $integration === null ? '' : $this->generateAutoSettingsString($dataSet, $integration);
+    }
+
+    /**
      * Generates the connections JSON and packs it into BASE64 format.
      *
      * @param ModuleCTIClient $dataSet The ModuleCTIClient data set.
+     * @param array $integration ServiceRoleCredentials::integration() для непустого корня.
      *
      * @return string The generated BASE64 string.
      */
-    private function generateAutoSettingsString(ModuleCTIClient $dataSet): string
+    private function generateAutoSettingsString(ModuleCTIClient $dataSet, array $integration): string
     {
         $ipAddresses = [];
         $ipAddresses[] = $this->request->getServerAddress();
@@ -381,20 +392,14 @@ class ModuleCTIClientController extends BaseController
 
         // Серверные nats_password и service_secret не покидают АТС. Выдаём только креды
         // интеграции 1С (узкий ACL), чтобы автонастройка работала и в strict.
-        $integration = \Modules\ModuleCTIClient\Lib\ServiceRoleCredentials::integration(
-            (string)($dataSet->service_secret ?? '')
-        );
-        $resArray = ['nats_login' => '1c-integration'];
-        // Без корня (до первой генерации конфигов) креды не выдаются.
-        if ($integration !== null) {
-            $resArray['nats_pass'] = $integration['nats_pass'];
-            $resArray['http_key'] = $integration['http_key'];
-        }
-        $resArray['ipset'] = $ipAddresses;
-        $resArray['pbx'] = 'mikopbx';
-        if ($integration !== null
-            && \Modules\ModuleCTIClient\Lib\SecurityMode::allowsLegacy($dataSet->security_mode ?? null)
-        ) {
+        $resArray = [
+            'nats_login' => $integration['nats_user'],
+            'nats_pass' => $integration['nats_pass'],
+            'http_key' => $integration['http_key'],
+            'ipset' => $ipAddresses,
+            'pbx' => 'mikopbx',
+        ];
+        if (\Modules\ModuleCTIClient\Lib\SecurityMode::allowsLegacy($dataSet->security_mode ?? null)) {
             // Старый 1С читает это имя и отправляет X-Password; значение — scoped HTTP-ключ, не master.
             $resArray['nats_password'] = $resArray['http_key'];
         }
@@ -668,13 +673,16 @@ class ModuleCTIClientController extends BaseController
         );
         // PT-1159: legacy_compatible → strict отзывает nats_password, известный старым клиентам.
         // Перегенерацию nats.conf и конфигов демонов запускает modelsEventChangeData после save().
+        // Действующий owner id туннеля считается по сохранённым значениям: цикл записи формы ниже.
         if (\Modules\ModuleCTIClient\Lib\ServiceSecret::shouldRotateOnSave($oldSecurityMode, $record->security_mode)) {
-            $rotation = \Modules\ModuleCTIClient\Lib\ServiceSecret::rotation(
-                (string)($record->nats_password ?? ''),
-                (string)($record->tunnel_owner_id ?? '')
+            \Modules\ModuleCTIClient\Lib\ServiceSecret::applyRotation(
+                $record,
+                \Modules\ModuleCTIClient\Lib\ServiceSecret::currentTunnelOwnerId(
+                    (string)($record->tunnel_owner_id ?? ''),
+                    (string)($record->nats_password ?? ''),
+                    $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($record->remote_bin_dir ?? '')
+                )
             );
-            $record->nats_password = $rotation['nats_password'];
-            $record->tunnel_owner_id = $rotation['tunnel_owner_id'];
         }
 
         // An omitted hostname is never cleared, even when the full-form marker is present.

@@ -14,7 +14,11 @@ require dirname(__DIR__) . '/App/Controllers/ModuleCTIClientController.php';
 class AutoSettingsRequest { function getServerAddress() { return '192.0.2.10'; } }
 $r = new \ReflectionClass('Modules\\ModuleCTIClient\\App\\Controllers\\ModuleCTIClientController');
 $c = $r->newInstanceWithoutConstructor(); $c->request = new AutoSettingsRequest();
-$m = $r->getMethod('generateAutoSettingsString'); $m->setAccessible(true);
+$m = $r->getMethod('autoSettingsValue'); $m->setAccessible(true);
+// Код строится от кредов integration(service_secret), как в indexAction.
+function autoSettings($c, $m, $data) {
+    return $m->invoke($c, $data, \Modules\ModuleCTIClient\Lib\ServiceRoleCredentials::integration((string)$data->service_secret));
+}
 $master = 'synthetic-master-not-for-export';
 // PT-1159: креды интеграции выводятся из service_secret, корень тоже не экспортируется.
 $root = 'synthetic-service-secret-not-for-export';
@@ -22,7 +26,7 @@ $fixtures = array();
 foreach (array('legacy_compatible', 'strict', '', 'unknown', null) as $mode) {
     $data = new \Modules\ModuleCTIClient\Models\ModuleCTIClient();
     $data->nats_password = $master; $data->service_secret = $root; $data->security_mode = $mode;
-    $encoded = $m->invoke($c, $data);
+    $encoded = autoSettings($c, $m, $data);
     $json = base64_decode($encoded, true); $code = json_decode($json, true);
     if (!is_array($code) || $code['pbx'] !== 'mikopbx' || !is_array($code['ipset'])) {
         throw new \Exception('Code structure incompatible');
@@ -52,27 +56,23 @@ foreach (array('legacy_compatible', 'strict', '', 'unknown', null) as $mode) {
 }
 // Не заданный параметр модели должен остаться strict по умолчанию.
 $data = new \Modules\ModuleCTIClient\Models\ModuleCTIClient(); $data->nats_password = $master; $data->service_secret = $root;
-$code = json_decode(base64_decode($m->invoke($c, $data)), true);
+$code = json_decode(base64_decode(autoSettings($c, $m, $data)), true);
 if (array_key_exists('nats_password', $code)) { throw new \Exception('Missing mode enabled legacy'); }
-// Пустой корень (до первой генерации конфигов): кредов нет ни в одном режиме, структура прежняя.
+// Пустой корень (до первой генерации конфигов): код не строится — на странице пустое поле,
+// неполный код без кредов 1С не показывается ни в одном режиме.
 foreach (array('legacy_compatible', 'strict', null) as $mode) {
     foreach (array('', null) as $emptyRoot) {
         $data = new \Modules\ModuleCTIClient\Models\ModuleCTIClient();
         $data->nats_password = $master; $data->service_secret = $emptyRoot; $data->security_mode = $mode;
-        $json = base64_decode($m->invoke($c, $data), true); $code = json_decode($json, true);
-        if (!is_array($code) || $code['pbx'] !== 'mikopbx' || $code['nats_login'] !== '1c-integration' || !is_array($code['ipset'])) {
-            throw new \Exception('Empty root: code structure incompatible');
-        }
-        foreach (array('nats_pass', 'http_key', 'nats_password') as $key) {
-            if (array_key_exists($key, $code)) { throw new \Exception("Empty root: $key exported"); }
-        }
-        if (strpos($json, $master) !== false || strpos($json, hash('sha256', ':1c-http')) !== false) {
-            throw new \Exception('Empty root: secret or empty-root derivation exported');
-        }
+        if (autoSettings($c, $m, $data) !== '') { throw new \Exception('Empty root: auto settings code must be empty'); }
     }
+}
+$ctl = file_get_contents(dirname(__DIR__) . '/App/Controllers/ModuleCTIClientController.php');
+if (strpos($ctl, '$this->view->autoSettingsValue = $this->autoSettingsValue($settings, $integration);') === false) {
+    throw new \Exception('indexAction must build the code via autoSettingsValue');
 }
 if (isset($argv[1])) {
     file_put_contents($argv[1], json_encode($fixtures));
 }
-echo "PASS Miko actual autoconfig generator: old contract, scoped alias, strict/unknown/missing, credentials from service_secret, empty root, no master\n";
+echo "PASS Miko actual autoconfig generator: old contract, scoped alias, strict/unknown/missing, credentials from service_secret, empty root hides code, no master\n";
 }

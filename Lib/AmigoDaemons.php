@@ -1137,7 +1137,16 @@ class AmigoDaemons extends Injectable
      */
     public function getRemoteBaseDir(): string
     {
-        $dir = trim($this->module_settings['remote_bin_dir'] ?? '');
+        return self::remoteBaseDirFromSetting($this->module_settings['remote_bin_dir'] ?? '');
+    }
+
+    /**
+     * Базовый каталог стека на VPS по значению remote_bin_dir. Статический — для installDB
+     * и saveAction (fallback-seed owner id туннеля без экземпляра AmigoDaemons).
+     */
+    public static function remoteBaseDirFromSetting(?string $remoteBinDir): string
+    {
+        $dir = trim((string)$remoteBinDir);
 
         return $dir !== '' ? rtrim($dir, '/') : '/opt/mikopbx-cti';
     }
@@ -1151,16 +1160,11 @@ class AmigoDaemons extends Injectable
      */
     private function getRemoteTunnelOwnerId(): string
     {
-        $persisted = trim((string)($this->module_settings['tunnel_owner_id'] ?? ''));
-        if ($persisted !== '') {
-            return $persisted;
-        }
-        $seed = trim((string)($this->module_settings['nats_password'] ?? ''));
-        if ($seed === '') {
-            $seed = $this->moduleUniqueID . '|' . $this->getRemoteBaseDir();
-        }
-
-        return ServiceSecret::tunnelOwnerId($seed);
+        return ServiceSecret::currentTunnelOwnerId(
+            (string)($this->module_settings['tunnel_owner_id'] ?? ''),
+            (string)($this->module_settings['nats_password'] ?? ''),
+            $this->moduleUniqueID . '|' . $this->getRemoteBaseDir()
+        );
     }
 
     /**

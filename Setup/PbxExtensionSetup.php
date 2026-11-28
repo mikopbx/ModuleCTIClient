@@ -75,18 +75,22 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
             }
 
             // PT-1159: независимый корень кредов ролей; слабый nats_password (md5(date) старых
-            // установок) в strict меняется, owner id туннеля VPS фиксируется до смены.
+            // установок) в strict меняется, действующий owner id туннеля VPS фиксируется до смены.
             if (empty($settings->service_secret)) {
-                $settings->service_secret = ServiceSecret::generate();
+                // Крон-воркер (generateNatsConf → ServiceSecret::ensure) мог сохранить свой корень
+                // после findFirst() выше и уже выдать от него креды демонам: перечитываем строку
+                // и берём его вместо нового, чтобы не разойтись с опубликованным nats.conf.
+                $stored = ModuleCTIClient::findFirst();
+                $storedSecret = $stored ? (string)$stored->service_secret : '';
+                if (preg_match('/^[a-f0-9]{64}$/D', $storedSecret)) {
+                    $settings->service_secret = $storedSecret;
+                }
             }
-            if (ServiceSecret::needsNatsRotation((string)$settings->nats_password, $settings->security_mode ?? null)) {
-                $rotation = ServiceSecret::rotation(
-                    (string)$settings->nats_password,
-                    (string)($settings->tunnel_owner_id ?? '')
-                );
-                $settings->nats_password = $rotation['nats_password'];
-                $settings->tunnel_owner_id = $rotation['tunnel_owner_id'];
-            }
+            ServiceSecret::upgrade($settings, ServiceSecret::currentTunnelOwnerId(
+                (string)$settings->tunnel_owner_id,
+                (string)$settings->nats_password,
+                $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($settings->remote_bin_dir)
+            ));
 
             // Приложение для авторизации внешней панели.
             $record = Extensions::findFirst('number="' . $this->number . '"');

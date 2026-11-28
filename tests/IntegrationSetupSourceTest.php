@@ -21,6 +21,7 @@ namespace Modules\ModuleCTIClient\Lib {
         public function getRemoteServices() { return array(); }
         public function getRoutedRemoteServices() { return array(); }
         public function getRemoteServicesFromSettings($settings) { return array(); }
+        public static function remoteBaseDirFromSetting($dir) { return $dir === '/srv/cti/' ? '/srv/cti' : '/opt/mikopbx-cti'; }
     }
 }
 namespace {
@@ -139,6 +140,12 @@ namespace {
         list($record) = setupSourceSave(array('cti_full_form' => '1'), null,
             array('security_mode' => 'legacy_compatible', 'nats_password' => $weakNats, 'tunnel_owner_id' => 'kept-owner'));
         setupSourceAssert($record->nats_password !== $weakNats && $record->tunnel_owner_id === 'kept-owner', 'owner id kept');
+    };
+    $tests['legacyToStrictWithoutNatsUsesFallbackSeed'] = function () {
+        list($record) = setupSourceSave(array('cti_full_form' => '1'), null,
+            array('security_mode' => 'legacy_compatible', 'nats_password' => '', 'tunnel_owner_id' => '', 'remote_bin_dir' => '/srv/cti/'));
+        setupSourceAssert($record->tunnel_owner_id === \Modules\ModuleCTIClient\Lib\ServiceSecret::tunnelOwnerId('ModuleCTIClient|/srv/cti'),
+            'owner id from moduleUniqueID|remote base dir, as getRemoteTunnelOwnerId');
     };
     $tests['strictSaveDoesNotRotateOrWriteSecrets'] = function () use ($weakNats) {
         $post = array('cti_full_form' => '1', 'nats_password' => 'x', 'service_secret' => 'forged', 'tunnel_owner_id' => 'forged');

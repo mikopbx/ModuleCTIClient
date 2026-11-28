@@ -54,6 +54,37 @@ if (!preg_match('/^[a-f0-9]{64}$/D', $rotated['nats_password']) || $rotated['nat
 expectSame('keep', ServiceSecret::rotation('old', 'keep')['tunnel_owner_id'], 'rotation keeps owner id', $failures);
 expectSame(substr(hash('sha256', 'cti-tunnel-owner-v1|old'), 0, 32), ServiceSecret::tunnelOwnerId('old'), 'tunnelOwnerId formula', $failures);
 
+// currentTunnelOwnerId: логика getRemoteTunnelOwnerId (сохранённый → trim(nats) → fallback seed).
+expectSame('kept', ServiceSecret::currentTunnelOwnerId(' kept ', 'nats', 'seed'), 'owner id: stored wins', $failures);
+expectSame(ServiceSecret::tunnelOwnerId('nats'), ServiceSecret::currentTunnelOwnerId('', ' nats ', 'seed'), 'owner id: trimmed nats', $failures);
+expectSame(ServiceSecret::tunnelOwnerId('ModuleCTIClient|/opt/mikopbx-cti'),
+    ServiceSecret::currentTunnelOwnerId('', ' ', 'ModuleCTIClient|/opt/mikopbx-cti'), 'owner id: fallback seed', $failures);
+
+// applyRotation: действующий owner id передаётся как есть.
+$model = (object)array('nats_password' => 'old', 'tunnel_owner_id' => '');
+ServiceSecret::applyRotation($model, 'effective-owner');
+if ($model->tunnel_owner_id !== 'effective-owner' || !preg_match('/^[a-f0-9]{64}$/D', $model->nats_password)) { $failures[] = 'applyRotation'; }
+
+// upgrade (installDB): md5 + strict → корень, ротация, owner id.
+$weak = md5('2019-03-01 12:00:00:000000');
+$owner = ServiceSecret::currentTunnelOwnerId('', $weak, 'ModuleCTIClient|/opt/mikopbx-cti');
+$model = (object)array('nats_password' => $weak, 'security_mode' => 'strict', 'service_secret' => '', 'tunnel_owner_id' => '');
+ServiceSecret::upgrade($model, $owner);
+if (!preg_match('/^[a-f0-9]{64}$/D', $model->service_secret)) { $failures[] = 'upgrade strict: service_secret not created'; }
+if ($model->nats_password === $weak || !preg_match('/^[a-f0-9]{64}$/D', $model->nats_password)) { $failures[] = 'upgrade strict: nats_password not rotated'; }
+expectSame(ServiceSecret::tunnelOwnerId($weak), $model->tunnel_owner_id, 'upgrade strict: owner id', $failures);
+// md5 + legacy → меняется только service_secret.
+$model = (object)array('nats_password' => $weak, 'security_mode' => 'legacy_compatible', 'service_secret' => null, 'tunnel_owner_id' => '');
+ServiceSecret::upgrade($model, $owner);
+if (!preg_match('/^[a-f0-9]{64}$/D', $model->service_secret) || $model->nats_password !== $weak || $model->tunnel_owner_id !== '') {
+    $failures[] = 'upgrade legacy: only service_secret must change';
+}
+// 64 hex + strict + есть корень → без изменений.
+$before = array('nats_password' => str_repeat('a', 64), 'security_mode' => 'strict', 'service_secret' => str_repeat('c', 64), 'tunnel_owner_id' => '');
+$model = (object)$before;
+ServiceSecret::upgrade($model, 'owner');
+expectSame($before, (array)$model, 'upgrade strong strict: unchanged', $failures);
+
 // Креды интеграции 1С: от service_secret, не от nats_password.
 expectSame(null, ServiceRoleCredentials::integration(''), 'integration empty root', $failures);
 $root = str_repeat('c', 64);
@@ -72,5 +103,5 @@ foreach (array(md5('x'), str_repeat('a', 64), 'nats') as $nats) {
 expectSame(hash('sha256', $root . ':authd'), ServiceRoleCredentials::authd($root), 'authd', $failures);
 
 if ($failures) { throw new \Exception(implode("\n", $failures)); }
-echo "PASS ServiceSecret generate/ensure/rotation decisions, integration and authd from service_secret\n";
+echo "PASS ServiceSecret generate/ensure/rotation decisions, upgrade, owner id, integration and authd from service_secret\n";
 }
