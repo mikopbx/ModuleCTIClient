@@ -21,12 +21,14 @@ namespace Modules\ModuleCTIClient\Setup;
 
 use MikoPBX\Common\Models\Extensions;
 use MikoPBX\Common\Models\PbxSettings;
+use MikoPBX\Common\Providers\ModulesDBConnectionsProvider;
 use MikoPBX\Core\System\Processes;
 use MikoPBX\Core\System\System;
 use MikoPBX\Core\System\Util;
 use MikoPBX\Common\Models\DialplanApplications;
 use MikoPBX\Modules\Setup\PbxExtensionSetupBase;
 use Modules\ModuleCTIClient\Lib\AmigoDaemons;
+use Modules\ModuleCTIClient\Lib\SecurityMode;
 use Modules\ModuleCTIClient\Lib\ServiceSecret;
 use Modules\ModuleCTIClient\Models\ModuleCTIClient;
 
@@ -49,6 +51,12 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
      */
     public function installDB(): bool
     {
+        // PT-1159: признаки обновления снимаем до createSettingsTableByModelsAnnotations(), которая
+        // добавляет колонку security_mode со значением по умолчанию strict.
+        $probe         = $this->probeExistingSettings();
+        $rowExisted    = $probe['rowExisted'];
+        $hadModeColumn = $probe['hadModeColumn'];
+
         // Создаем базу данных
         $result = $this->createSettingsTableByModelsAnnotations();
 
@@ -65,6 +73,9 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
                 $settings->setup_caller_id    = '1';
                 $settings->transliterate_caller_id = '0';
             }
+
+            // PT-1159: обновление с версии без переключателя остаётся в legacy_compatible (до upgradeForInstall).
+            $settings->security_mode = SecurityMode::modeForUpgrade($rowExisted, $hadModeColumn, $settings->security_mode);
 
             if (empty($settings->ami_password)) {
                 $settings->ami_password = hash('md5', date('Y-m-d H:i:s:u'));
@@ -154,6 +165,42 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
     }
 
     /**
+     * PT-1159: что было в БД модуля до установки — строка настроек и колонка security_mode.
+     * Подключение к БД модуля регистрируется только в recreateModulesDBConnections() (идемпотентно,
+     * создаёт db/module.db при отсутствии), а на новой установке до createSettingsTableByModelsAnnotations()
+     * его в DI ещё нет. Ошибка пробы не должна ломать установку: считаем её новой (strict).
+     *
+     * @return array{rowExisted: bool, hadModeColumn: bool}
+     */
+    private function probeExistingSettings(): array
+    {
+        try {
+            ModulesDBConnectionsProvider::recreateModulesDBConnections();
+            $model         = new ModuleCTIClient();
+            $connection    = $model->getReadConnection();
+            $source        = $model->getSource();
+            $hadModeColumn = false;
+            if (!$connection->tableExists($source)) {
+                return ['rowExisted' => false, 'hadModeColumn' => false];
+            }
+            foreach ($connection->describeColumns($source) as $column) {
+                if ($column->getName() === 'security_mode') {
+                    $hadModeColumn = true;
+                    break;
+                }
+            }
+            // Строку ищем сырым запросом: findFirst() модели выбирает security_mode явно и упал бы на старой схеме.
+            $rowExisted = !empty($connection->fetchOne('SELECT 1 FROM ' . $connection->escapeIdentifier($source) . ' LIMIT 1'));
+            return ['rowExisted' => $rowExisted, 'hadModeColumn' => $hadModeColumn];
+        } catch (\Throwable $e) {
+            Util::sysLogMsg('update_system_config', 'ModuleCTIClient: schema probe failed, treated as fresh install: ' . $e->getMessage());
+            // Оператор должен видеть, что схему определить не удалось и применён режим strict по умолчанию.
+            $this->messages[] = 'ModuleCTIClient: schema detection failed, default strict security mode applied: ' . $e->getMessage();
+            return ['rowExisted' => false, 'hadModeColumn' => false];
+        }
+    }
+
+    /**
      * One-time migration of the legacy single proxy setting. Older installs
      * configured one `chats_proxy_address`; it was replaced by per-messenger
      * fields and the runtime fallback was deliberately removed (a stale legacy
@@ -193,6 +240,12 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
             return;
         }
         $oldSettings = $this->db->fetchOne('Select * from m_ModuleCTIClient', \Phalcon\Db\Enum::FETCH_ASSOC);
+        // Пустая остаточная таблица (fetchOne вернул false/[]) — это новая установка, а не обновление:
+        // удаляем её без слияния, иначе (array)false = [false] принудительно включил бы legacy_compatible.
+        if (empty($oldSettings)) {
+            $this->db->dropTable('m_ModuleCTIClient');
+            return;
+        }
 
         $settings = ModuleCTIClient::findFirst();
         if ( ! $settings) {

@@ -113,20 +113,44 @@ $model = $fresh('strict');
 ServiceSecret::mergeOldSettings($model, $old, $seedFor);
 expectSame($weak, $model->nats_password, 'merge legacy: old nats_password kept for legacy clients', $failures);
 expectSame('', $model->tunnel_owner_id, 'merge legacy: owner id untouched', $failures);
-// Старая строка без security_mode: у новой строки strict сохраняется, слабый пароль ротируется.
+// Старая строка без security_mode — версия без переключателя: legacy_compatible, пароль сохранён, owner id не тронут.
 unset($old['security_mode']);
 $model = $fresh('strict');
 ServiceSecret::mergeOldSettings($model, $old, $seedFor);
-if ($model->nats_password === $weak) { $failures[] = 'merge without old mode: weak nats_password restored'; }
+expectSame('legacy_compatible', $model->security_mode, 'merge without old mode: legacy_compatible', $failures);
+expectSame($weak, $model->nats_password, 'merge without old mode: old nats_password kept', $failures);
+expectSame('', $model->tunnel_owner_id, 'merge without old mode: owner id untouched', $failures);
 // Уже сохранённый tunnel_owner_id важнее.
 $model = $fresh('strict'); $model->tunnel_owner_id = 'kept-owner';
 ServiceSecret::mergeOldSettings($model, array('nats_password' => $weak), $seedFor);
 expectSame('kept-owner', $model->tunnel_owner_id, 'merge: stored owner id kept', $failures);
+// Пустая старая таблица (fetchOne вернул false/[]): это новая установка, strict не превращается в legacy.
+foreach (array('empty array' => array(), 'false row' => array(false)) as $label => $emptyOld) {
+    $model = $fresh('strict');
+    ServiceSecret::mergeOldSettings($model, $emptyOld, $seedFor);
+    expectSame('strict', $model->security_mode, "merge $label: stays strict", $failures);
+    expectSame(str_repeat('d', 64), $model->nats_password, "merge $label: nats_password untouched", $failures);
+}
+
+// Склейка: пустая старая таблица удаляется без слияния.
+$setupSource = (string)file_get_contents(dirname(__DIR__) . '/Setup/PbxExtensionSetup.php');
+if (!preg_match('/function transferOldSettings\(\).*?empty\(\$oldSettings\).*?dropTable\(.m_ModuleCTIClient.\).*?return;.*?ServiceSecret::mergeOldSettings\(/s', $setupSource)) {
+    $failures[] = 'transferOldSettings: empty old table must be dropped and return before mergeOldSettings';
+}
 
 // Склейка: transferOldSettings обязан вызывать mergeOldSettings, а не копировать поля сам.
 $setup = (string)file_get_contents(dirname(__DIR__) . '/Setup/PbxExtensionSetup.php');
 if (!preg_match('/function transferOldSettings\(\).*?ServiceSecret::mergeOldSettings\(.*?->save\(\)/s', $setup)) {
     $failures[] = 'transferOldSettings does not call ServiceSecret::mergeOldSettings before save()';
+}
+
+// Склейка installDB: проба схемы до создания схемы, режим решён до upgradeForInstall.
+if (!preg_match('/function installDB\(\).*?probeExistingSettings\(\).*?createSettingsTableByModelsAnnotations\(\).*?SecurityMode::modeForUpgrade\(.*?ServiceSecret::upgradeForInstall\(/s', $setup)) {
+    $failures[] = 'installDB: probe / modeForUpgrade order is wrong';
+}
+// Проба: подключение БД модуля регистрируется до getReadConnection, сбой пробы не валит установку.
+if (!preg_match('/function probeExistingSettings\(\).*?try \{.*?recreateModulesDBConnections\(\).*?getReadConnection\(\).*?describeColumns\(.*?\} catch \([\\\\]Throwable \$\w+\) \{.*?sysLogMsg\(.*?return \[.rowExisted. => false, .hadModeColumn. => false\];/s', $setup)) {
+    $failures[] = 'probeExistingSettings: recreateModulesDBConnections must precede getReadConnection inside try/catch';
 }
 
 // Креды интеграции 1С: от service_secret, не от nats_password.

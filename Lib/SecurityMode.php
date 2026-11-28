@@ -12,6 +12,19 @@ final class SecurityMode
         return $value === self::LEGACY ? self::LEGACY : self::STRICT;
     }
 
+    /**
+     * Режим после установки/обновления модуля. Нет строки настроек (новая установка) — strict.
+     * Строка была, а колонки security_mode в схеме не было (версия без переключателя) —
+     * legacy_compatible, чтобы обновление не оборвало старых клиентов. Колонка была — выбранный режим.
+     */
+    public static function modeForUpgrade(bool $rowExisted, bool $hadModeColumn, ?string $current): string
+    {
+        if ($rowExisted && !$hadModeColumn) {
+            return self::LEGACY;
+        }
+        return self::normalize($current);
+    }
+
     public static function fromSubmission(?string $current, array $data, bool $fullForm): string
     {
         if (!$fullForm) { return self::normalize($current); }
