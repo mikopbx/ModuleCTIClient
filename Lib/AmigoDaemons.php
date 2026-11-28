@@ -461,8 +461,11 @@ class AmigoDaemons extends Injectable
         $natsPassword = NatsPassword::ensure(
             (string)($this->module_settings['nats_password'] ?? ''),
             function (string $value): bool {
-                $model = Models\ModuleCTIClient::findFirst();
-                if ($model === false) { return false; }
+                // Models\... разрешался относительно namespace Lib; findFirst() даёт null/false без записи.
+                $model = ModuleCTIClient::findFirst();
+                if (!$model) {
+                    return false;
+                }
                 $model->nats_password = $value;
                 return $model->save() === true;
             }
@@ -471,21 +474,35 @@ class AmigoDaemons extends Injectable
         $settings['nats_password'] = '"' . $natsPassword . '"';
         $settings['service_password'] = '"' . $this->getNatsServiceToken() . '"';
 
-        // Этап R3: service_users { authd { pass: "..." } } — креды роли authd.
-        // Нужны внутреннему NATS-клиенту gnatsd для HTTP-эндпоинта /pbx/auth
-        // (bootstrap PIN в strict). Пароль детерминированно выводится из
-        // nats_password, чтобы переживать регенерации конфига без миграции БД.
-        $authdPass = hash('sha256', $natsPassword . ':authd');
-        // клиент 1С (расширение ПТ4 + компонента NATS_Connector) в
-        // strict. Креды детерминированы от nats_password: ротация пароля на
-        // АТС мгновенно отзывает и интеграцию. Отображаются администратору
-        // в настройках модуля (ManagerCredentials::integrationCredentials).
-        $integrationPass = hash('sha256', $natsPassword . ':1c-integration');
-        $settings['service_users'] = '{ authd { pass: "' . $authdPass . '" } '
-            . ', 1c-integration { pass: "' . $integrationPass . '" } '
-            // Роли демонов и модуля — Basic к служебным HTTP-методам gnatsd.
-            . ServiceRoleCredentials::natsUsersEntries($natsPassword) . '}';
-        $settings['integration_secret'] = '"' . hash('sha256', $natsPassword . ':1c-http') . '"';
+        // PT-1159: креды ролей выводятся из независимого корня service_secret, а не из
+        // nats_password (слабый md5(date) на обновлённых установках, утечки в автонастройке).
+        $serviceSecret = ServiceSecret::ensure(
+            (string)($this->module_settings['service_secret'] ?? ''),
+            function (string $value): bool {
+                $model = ModuleCTIClient::findFirst();
+                if (!$model) {
+                    return false;
+                }
+                // Корень уже записан параллельно (installDB, другой воркер) и от него могли выдать
+                // креды: не перезаписываем и не публикуем nats.conf с другим корнем (fail-closed).
+                if (trim((string)$model->service_secret) !== '') {
+                    return false;
+                }
+                $model->service_secret = $value;
+                return $model->save() === true;
+            }
+        );
+        $this->module_settings['service_secret'] = $serviceSecret;
+
+        // service_users: authd — внутренний NATS-клиент gnatsd для /pbx/auth (bootstrap PIN
+        // в strict); 1c-integration — клиент 1С (ПТ4 + NATS_Connector), креды показываются
+        // администратору в настройках модуля; роли демонов и модуля — Basic к служебным
+        // HTTP-методам gnatsd.
+        $integration = ServiceRoleCredentials::integration($serviceSecret);
+        $settings['service_users'] = '{ authd { pass: "' . ServiceRoleCredentials::authd($serviceSecret) . '" } '
+            . ', 1c-integration { pass: "' . $integration['nats_pass'] . '" } '
+            . ServiceRoleCredentials::natsUsersEntries($serviceSecret) . '}';
+        $settings['integration_secret'] = '"' . $integration['http_key'] . '"';
 
         $settings['web_port'] = PbxSettings::getValueByKey('WEBPort');
 
@@ -1125,26 +1142,34 @@ class AmigoDaemons extends Injectable
      */
     public function getRemoteBaseDir(): string
     {
-        $dir = trim($this->module_settings['remote_bin_dir'] ?? '');
+        return self::remoteBaseDirFromSetting($this->module_settings['remote_bin_dir'] ?? '');
+    }
+
+    /**
+     * Базовый каталог стека на VPS по значению remote_bin_dir. Статический — для installDB
+     * и saveAction (fallback-seed owner id туннеля без экземпляра AmigoDaemons).
+     */
+    public static function remoteBaseDirFromSetting(?string $remoteBinDir): string
+    {
+        $dir = trim((string)$remoteBinDir);
 
         return $dir !== '' ? rtrim($dir, '/') : '/opt/mikopbx-cti';
     }
 
     /**
      * Stable non-secret owner id for the VPS reverse-forward lock.
-     * nats_password is generated once during module install and is already
-     * unique enough to distinguish two PBX installations using the same VPS.
+     * PT-1159: ротация nats_password сначала сохраняет текущий id в tunnel_owner_id,
+     * иначе id выводится из nats_password (уникален для установки).
      *
      * @return string
      */
     private function getRemoteTunnelOwnerId(): string
     {
-        $seed = trim((string)($this->module_settings['nats_password'] ?? ''));
-        if ($seed === '') {
-            $seed = $this->moduleUniqueID . '|' . $this->getRemoteBaseDir();
-        }
-
-        return substr(hash('sha256', 'cti-tunnel-owner-v1|' . $seed), 0, 32);
+        return ServiceSecret::currentTunnelOwnerId(
+            (string)($this->module_settings['tunnel_owner_id'] ?? ''),
+            (string)($this->module_settings['nats_password'] ?? ''),
+            $this->moduleUniqueID . '|' . $this->getRemoteBaseDir()
+        );
     }
 
     /**
@@ -5455,7 +5480,7 @@ class AmigoDaemons extends Injectable
         curl_setopt($curl, CURLOPT_TIMEOUT, 1);
         curl_setopt($curl, CURLOPT_URL, $statusUrl);
         // Модуль читает gnatsd под ролью module.
-        $userPwd = ServiceRoleCredentials::moduleUserPwd((string)($this->module_settings['nats_password'] ?? ''));
+        $userPwd = ServiceRoleCredentials::moduleUserPwd((string)($this->module_settings['service_secret'] ?? ''));
         if ($userPwd !== null) {
             curl_setopt($curl, CURLOPT_USERPWD, $userPwd);
         }
@@ -5505,7 +5530,7 @@ class AmigoDaemons extends Injectable
         return ServiceRoleCredentials::queue(
             $this->getNatsQueueHost(),
             $this->getNatsPort(),
-            (string)($this->module_settings['nats_password'] ?? ''),
+            (string)($this->module_settings['service_secret'] ?? ''),
             $role
         );
     }

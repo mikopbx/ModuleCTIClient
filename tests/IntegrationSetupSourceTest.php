@@ -21,11 +21,13 @@ namespace Modules\ModuleCTIClient\Lib {
         public function getRemoteServices() { return array(); }
         public function getRoutedRemoteServices() { return array(); }
         public function getRemoteServicesFromSettings($settings) { return array(); }
+        public static function remoteBaseDirFromSetting($dir) { return $dir === '/srv/cti/' ? '/srv/cti' : '/opt/mikopbx-cti'; }
     }
 }
 namespace {
     require dirname(__DIR__) . '/Lib/CrmTypes.php';
     require dirname(__DIR__) . '/Lib/SecurityMode.php';
+    require dirname(__DIR__) . '/Lib/ServiceSecret.php';
     require dirname(__DIR__) . '/Lib/TlsCertificateInspector.php';
     require dirname(__DIR__) . '/Models/ModuleCTIClient.php';
     require dirname(__DIR__) . '/App/Controllers/ModuleCTIClientController.php';
@@ -47,7 +49,7 @@ namespace {
     function setupSourceAssert($condition, $message) { if (!$condition) { throw new \RuntimeException($message); } }
 
     /** @return array{0: \Modules\ModuleCTIClient\Models\ModuleCTIClient, 1: array, 2: object} */
-    function setupSourceSave(array $post, $source) {
+    function setupSourceSave(array $post, $source, array $stored = array()) {
         $record = new \Modules\ModuleCTIClient\Models\ModuleCTIClient();
         $record->id = '1';
         $record->crm_type = '1c';
@@ -56,6 +58,7 @@ namespace {
         $record->cti_tls_hostname = 'pbx.test';
         $record->database = 'old-db';
         $record->debug_mode = '0';
+        foreach ($stored as $key => $value) { $record->$key = $value; }
         $before = $record->toArray();
         \MikoPBX\Modules\Models\ModulesModelsBase::$record = $record;
         \MikoPBX\Modules\Models\ModulesModelsBase::$saved = 0;
@@ -120,6 +123,40 @@ namespace {
         list($record, $before, $controller) = setupSourceSave(array('crm_type' => 'none', 'database' => 'x'), 'admin');
         setupSourceAssert($record->crm_type === 'none' && $record->database === 'x',
             'non-integration source is not filtered');
+    };
+
+    // PT-1159: legacy_compatible → strict меняет nats_password, owner id туннеля фиксируется.
+    $weakNats = md5('2019-03-01 12:00:00:000000');
+    $tests['legacyToStrictRotatesNatsPassword'] = function () use ($weakNats) {
+        list($record, $before, $controller) = setupSourceSave(array('cti_full_form' => '1'), null,
+            array('security_mode' => 'legacy_compatible', 'nats_password' => $weakNats, 'service_secret' => str_repeat('c', 64)));
+        setupSourceAssert($controller->view->success === true && $record->security_mode === 'strict', 'switched to strict');
+        setupSourceAssert(preg_match('/^[a-f0-9]{64}$/D', $record->nats_password) === 1, 'nats_password rotated to 64 hex');
+        setupSourceAssert($record->tunnel_owner_id === \Modules\ModuleCTIClient\Lib\ServiceSecret::tunnelOwnerId($weakNats),
+            'tunnel owner id persisted from the old nats_password');
+        setupSourceAssert($record->service_secret === str_repeat('c', 64), 'service_secret not rotated');
+    };
+    $tests['legacyToStrictKeepsPersistedOwnerId'] = function () use ($weakNats) {
+        list($record) = setupSourceSave(array('cti_full_form' => '1'), null,
+            array('security_mode' => 'legacy_compatible', 'nats_password' => $weakNats, 'tunnel_owner_id' => 'kept-owner'));
+        setupSourceAssert($record->nats_password !== $weakNats && $record->tunnel_owner_id === 'kept-owner', 'owner id kept');
+    };
+    $tests['legacyToStrictWithoutNatsUsesFallbackSeed'] = function () {
+        list($record) = setupSourceSave(array('cti_full_form' => '1'), null,
+            array('security_mode' => 'legacy_compatible', 'nats_password' => '', 'tunnel_owner_id' => '', 'remote_bin_dir' => '/srv/cti/'));
+        setupSourceAssert($record->tunnel_owner_id === \Modules\ModuleCTIClient\Lib\ServiceSecret::tunnelOwnerId('ModuleCTIClient|/srv/cti'),
+            'owner id from moduleUniqueID|remote base dir, as getRemoteTunnelOwnerId');
+    };
+    $tests['strictSaveDoesNotRotateOrWriteSecrets'] = function () use ($weakNats) {
+        $post = array('cti_full_form' => '1', 'nats_password' => 'x', 'service_secret' => 'forged', 'tunnel_owner_id' => 'forged');
+        list($record) = setupSourceSave($post, null,
+            array('nats_password' => $weakNats, 'service_secret' => str_repeat('c', 64), 'tunnel_owner_id' => ''));
+        setupSourceAssert($record->nats_password === $weakNats && $record->service_secret === str_repeat('c', 64)
+            && $record->tunnel_owner_id === '', 'strict save keeps secrets and ignores form values');
+        list($record) = setupSourceSave(array('cti_full_form' => '1', 'allow_legacy_clients' => 'on'), null,
+            array('nats_password' => $weakNats));
+        setupSourceAssert($record->security_mode === 'legacy_compatible' && $record->nats_password === $weakNats,
+            'strict -> legacy does not rotate');
     };
 
     $failures = 0;

@@ -135,6 +135,20 @@ class ModuleCTIClient extends ModulesModelsBase
     public ?string $nats_password = '';
 
     /**
+     * @var string|null PT-1159: независимый корень кредов ролей gnatsd (64 hex); не покидает АТС
+     *
+     * @Column(type='string', nullable=true, default='')
+     */
+    public ?string $service_secret = '';
+
+    /**
+     * @var string|null Несекретный owner id блокировки туннеля VPS, зафиксированный перед ротацией nats_password
+     *
+     * @Column(type='string', nullable=true, default='')
+     */
+    public ?string $tunnel_owner_id = '';
+
+    /**
      * @var string|null strict | legacy_compatible; strict по умолчанию и при неизвестном значении
      * @Column(type='string', nullable=true, default='strict')
      */

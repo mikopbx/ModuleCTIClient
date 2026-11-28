@@ -32,9 +32,9 @@ $body = json_encode([
     ],
 ]);
 
-// gnatsd отвечает только роли module (Basic из nats_password).
-$natsPassword = str_repeat('b', 64);
-$auth = 'Authorization: Basic ' . base64_encode('module:' . hash('sha256', $natsPassword . ':module'));
+// gnatsd отвечает только роли module (Basic из service_secret, PT-1159).
+$serviceSecret = str_repeat('b', 64);
+$auth = 'Authorization: Basic ' . base64_encode('module:' . hash('sha256', $serviceSecret . ':module'));
 
 // Дочерний скрипт: принимает три соединения; 200 + JSON только с Basic роли module, иначе 401.
 $childFile = tempnam(sys_get_temp_dir(), 'cti-tel-child-') . '.php';
@@ -62,9 +62,9 @@ if (!is_resource($proc)) {
 usleep(300000);
 
 check('no module Basic -> null', SecurityStatus::readTelemetry("http://127.0.0.1:{$port}/varz"), null);
-$local = SecurityStatus::readLocal($natsPassword, "http://127.0.0.1:{$port}/security/status");
+$local = SecurityStatus::readLocal($serviceSecret, "http://127.0.0.1:{$port}/security/status");
 check('readLocal with module Basic', is_array($local) ? ($local['server_id'] ?? null) : null, 'test');
-$result = SecurityStatus::readTelemetry("http://127.0.0.1:{$port}/varz", $natsPassword);
+$result = SecurityStatus::readTelemetry("http://127.0.0.1:{$port}/varz", $serviceSecret);
 check('valid cti parsed: total', is_array($result) ? ($result['legacy_connects_total'] ?? null) : null, 7);
 check('valid cti parsed: mode', is_array($result) ? ($result['mode'] ?? null) : null, 'legacy_compatible');
 check('valid cti parsed: current', is_array($result) ? ($result['legacy_connections'] ?? null) : null, 2);

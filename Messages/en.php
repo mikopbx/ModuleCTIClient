@@ -101,7 +101,7 @@ return [
 
     // PT-1126: 1C integration
     'mod_cti_Integration1cTitle' => 'Access for the 1C client (PT4 extension)',
-    'mod_cti_Integration1cHint' => 'Enter these values in the 1C telephony setup wizard. Login/password — for the NATS component, key — for HTTP requests (X-Auth-Version: 2 signature). Rotating the NATS password in module settings revokes access.',
+    'mod_cti_Integration1cHint' => 'Enter these values in the 1C telephony setup wizard. Login/password — for the NATS component, key — for HTTP requests (X-Auth-Version: 2 signature). These credentials do not depend on the NATS password and do not change when the security mode changes.',
     'mod_cti_Integration1cLogin' => 'Login',
     'mod_cti_Integration1cPassword' => 'Password',
     'mod_cti_Integration1cHttpKey' => 'HTTP key',

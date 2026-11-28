@@ -239,30 +239,25 @@ class ModuleCTIClientController extends BaseController
             $settings = new ModuleCTIClient();
         }
 
-        // Mask secrets before passing to form
-        $this->maskSecretFields($settings);
-
-        // Initialize view variables
-        $this->view->form = new ModuleCTIClientForm($settings);
-        // Статус gnatsd читается под ролью module (Basic из nats_password).
-        $natsPassword = (string)($settings->nats_password ?? '');
-        $reportedSecurity = \Modules\ModuleCTIClient\Lib\SecurityStatus::readLocal($natsPassword);
+        // Статус gnatsd читается под ролью module (Basic из service_secret). Корень читается
+        // до maskSecretFields: маска заменяет его в модели, отдаваемой форме.
+        $serviceSecret = (string)($settings->service_secret ?? '');
+        $reportedSecurity = \Modules\ModuleCTIClient\Lib\SecurityStatus::readLocal($serviceSecret);
         $this->view->securityApplyStatus = \Modules\ModuleCTIClient\Lib\SecurityStatus::evaluate(
             $settings->security_mode ?? null, $reportedSecurity
         );
         $this->view->securityAppliedMode = $reportedSecurity['mode'] ?? 'unknown';
         // S-15: телеметрия legacy-клиентов из /varz gnatsd (может отсутствовать
         // на старом бинарнике — тогда переменная null и строка в UI скрыта).
-        $this->view->legacyTelemetry = \Modules\ModuleCTIClient\Lib\SecurityStatus::readTelemetry(null, $natsPassword);
-        // креды интеграции 1С для отображения администратору.
-        // Выводятся детерминированно из nats_password (как authd-роль).
-        $natsPassword = (string)($settings->nats_password ?? '');
-        $this->view->integrationCredentials = $natsPassword === '' ? null : [
-            'nats_user' => '1c-integration',
-            'nats_pass' => hash('sha256', $natsPassword . ':1c-integration'),
-            'http_key'  => hash('sha256', $natsPassword . ':1c-http'),
-        ];
-        $this->view->autoSettingsValue = $this->generateAutoSettingsString($settings);
+        $this->view->legacyTelemetry = \Modules\ModuleCTIClient\Lib\SecurityStatus::readTelemetry(null, $serviceSecret);
+        // Креды интеграции 1С для отображения администратору (из service_secret, null без корня).
+        $integration = \Modules\ModuleCTIClient\Lib\ServiceRoleCredentials::integration($serviceSecret);
+        $this->view->integrationCredentials = $integration;
+        $this->view->autoSettingsValue = $this->autoSettingsValue($settings, $integration);
+
+        // Mask secrets before passing to form
+        $this->maskSecretFields($settings);
+        $this->view->form = new ModuleCTIClientForm($settings);
 
         // Client screenshots gallery on the CTI tab: 'ru' screenshots for the
         // Russian UI, 'en' for every other language. A folder without images
@@ -342,16 +337,33 @@ class ModuleCTIClientController extends BaseController
         if (!empty($settings->remote_ssh_key)) {
             $settings->remote_ssh_key = self::SECRET_MASK;
         }
+
+        // PT-1159: серверный пароль gnatsd и корень кредов ролей не покидают АТС.
+        foreach (['nats_password', 'service_secret'] as $field) {
+            if (!empty($settings->$field)) {
+                $settings->$field = self::SECRET_MASK;
+            }
+        }
+    }
+
+    /**
+     * Код автонастройки для страницы. Без корня service_secret (до первой генерации
+     * конфигов) код не строится — неполный код без кредов 1С не применит.
+     */
+    private function autoSettingsValue(ModuleCTIClient $dataSet, ?array $integration): string
+    {
+        return $integration === null ? '' : $this->generateAutoSettingsString($dataSet, $integration);
     }
 
     /**
      * Generates the connections JSON and packs it into BASE64 format.
      *
      * @param ModuleCTIClient $dataSet The ModuleCTIClient data set.
+     * @param array $integration ServiceRoleCredentials::integration() для непустого корня.
      *
      * @return string The generated BASE64 string.
      */
-    private function generateAutoSettingsString(ModuleCTIClient $dataSet): string
+    private function generateAutoSettingsString(ModuleCTIClient $dataSet, array $integration): string
     {
         $ipAddresses = [];
         $ipAddresses[] = $this->request->getServerAddress();
@@ -378,12 +390,12 @@ class ModuleCTIClientController extends BaseController
             }
         }
 
-        // Серверный nats_password не покидает АТС. Выдаём только креды
+        // Серверные nats_password и service_secret не покидают АТС. Выдаём только креды
         // интеграции 1С (узкий ACL), чтобы автонастройка работала и в strict.
         $resArray = [
-            'nats_login' => '1c-integration',
-            'nats_pass' => hash('sha256', $dataSet->nats_password . ':1c-integration'),
-            'http_key' => hash('sha256', $dataSet->nats_password . ':1c-http'),
+            'nats_login' => $integration['nats_user'],
+            'nats_pass' => $integration['nats_pass'],
+            'http_key' => $integration['http_key'],
             'ipset' => $ipAddresses,
             'pbx' => 'mikopbx',
         ];
@@ -655,9 +667,23 @@ class ModuleCTIClientController extends BaseController
             return;
         }
 
+        $oldSecurityMode = $record->security_mode ?? null;
         $record->security_mode = \Modules\ModuleCTIClient\Lib\SecurityMode::fromSubmission(
-            $record->security_mode ?? null, $data, $isFullForm
+            $oldSecurityMode, $data, $isFullForm
         );
+        // PT-1159: legacy_compatible → strict отзывает nats_password, известный старым клиентам.
+        // Перегенерацию nats.conf и конфигов демонов запускает modelsEventChangeData после save().
+        // Действующий owner id туннеля считается по сохранённым значениям: цикл записи формы ниже.
+        if (\Modules\ModuleCTIClient\Lib\ServiceSecret::shouldRotateOnSave($oldSecurityMode, $record->security_mode)) {
+            \Modules\ModuleCTIClient\Lib\ServiceSecret::applyRotation(
+                $record,
+                \Modules\ModuleCTIClient\Lib\ServiceSecret::currentTunnelOwnerId(
+                    (string)($record->tunnel_owner_id ?? ''),
+                    (string)($record->nats_password ?? ''),
+                    $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($record->remote_bin_dir ?? '')
+                )
+            );
+        }
 
         // An omitted hostname is never cleared, even when the full-form marker is present.
         if (array_key_exists('cti_tls_hostname', $data)) {
@@ -670,6 +696,8 @@ class ModuleCTIClientController extends BaseController
                 case 'id':
                 case 'ami_password':
                 case 'nats_password':
+                case 'service_secret':
+                case 'tunnel_owner_id':
                     break;
                 case 'cti_tls_hostname':
                     // Canonicalized and assigned explicitly above; never pass through the generic writer.

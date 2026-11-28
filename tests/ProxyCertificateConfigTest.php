@@ -47,7 +47,7 @@ try {
             $property = $r->getProperty('module_settings'); $property->setAccessible(true);
             $property->setValue($d, array('cti_tls_hostname' => $case === 'missing-hostname' ? '' : 'pbx.test',
                 'security_mode' => $case === 'legacy' ? 'legacy_compatible' : 'strict', 'debug_mode' => 0,
-                'nats_password' => str_repeat('a', 64), 'auto_settings_mode' => 1, 'saaskey' => 'synthetic'));
+                'nats_password' => str_repeat('a', 64), 'service_secret' => str_repeat('d', 64), 'auto_settings_mode' => 1, 'saaskey' => 'synthetic'));
             // One checked pair through the real selector: generated into the fresh protected slot (<confDir>/tls/cti.*).
             $paths = CtiTlsPair::paths($dirs['moduleDir'], $dirs['confDir']); $ssl = $dirs['confDir'] . '/tls';
             $absent = function () { return array('state' => 'absent', 'sourceId' => 'fixture'); };

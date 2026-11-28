@@ -27,6 +27,7 @@ use MikoPBX\Core\System\Util;
 use MikoPBX\Common\Models\DialplanApplications;
 use MikoPBX\Modules\Setup\PbxExtensionSetupBase;
 use Modules\ModuleCTIClient\Lib\AmigoDaemons;
+use Modules\ModuleCTIClient\Lib\ServiceSecret;
 use Modules\ModuleCTIClient\Models\ModuleCTIClient;
 
 /**
@@ -72,6 +73,23 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
             if (empty($settings->nats_password)) {
                 $settings->nats_password = bin2hex(random_bytes(32));
             }
+
+            // PT-1159: независимый корень кредов ролей; слабый nats_password (md5(date) старых
+            // установок) в strict меняется, действующий owner id туннеля VPS фиксируется до смены.
+            if (empty($settings->service_secret)) {
+                // Крон-воркер (generateNatsConf → ServiceSecret::ensure) мог сохранить свой корень
+                // после findFirst() выше и уже выдать от него креды демонам: перечитываем строку
+                // и берём его вместо нового, чтобы не разойтись с опубликованным nats.conf.
+                $stored = ModuleCTIClient::findFirst();
+                $storedSecret = $stored ? (string)$stored->service_secret : '';
+                if (preg_match('/^[a-f0-9]{64}$/D', $storedSecret)) {
+                    $settings->service_secret = $storedSecret;
+                }
+            }
+            ServiceSecret::upgradeForInstall(
+                $settings,
+                $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($settings->remote_bin_dir)
+            );
 
             // Приложение для авторизации внешней панели.
             $record = Extensions::findFirst('number="' . $this->number . '"');
@@ -180,11 +198,15 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
         if ( ! $settings) {
             $settings = new ModuleCTIClient();
         }
-        foreach ($settings as $key => $value) {
-            if (isset($oldSettings[$key])) {
-                $settings->$key = $oldSettings[$key];
+        // PT-1159: копирование старой строки не должно откатывать ротацию nats_password из installDB
+        // (старый md5 вернул бы слабый мастер-пароль в strict): после копирования upgrade применяется заново.
+        ServiceSecret::mergeOldSettings(
+            $settings,
+            (array)$oldSettings,
+            function ($merged) {
+                return $this->moduleUniqueID . '|' . AmigoDaemons::remoteBaseDirFromSetting($merged->remote_bin_dir);
             }
-        }
+        );
         if ($settings->save()) {
             $this->db->dropTable('m_ModuleCTIClient');
         } else {
