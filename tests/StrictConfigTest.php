@@ -39,7 +39,7 @@ try {
         if ($case === 'old-gnats') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'security_mode tls_port service_users'); }
         if ($case === 'partial-gnats') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', str_replace('cti-device-v2', '', $markers['gnatsd-cti'])); }
         if ($case === 'old-crm') { file_put_contents($dirs['binDir'] . '/crmd', 'security_mode'); }
-        $settings = array('cti_tls_hostname' => 'pbx.test', 'security_mode' => $case === 'legacy-ok' ? 'legacy_compatible' : 'strict', 'debug_mode' => 0, 'nats_password' => str_repeat('a', 64), 'auto_settings_mode' => 1, 'web_service_mode' => 0, 'saaskey' => 'synthetic');
+        $settings = array('cti_tls_hostname' => 'pbx.test', 'security_mode' => $case === 'legacy-ok' ? 'legacy_compatible' : 'strict', 'debug_mode' => 0, 'nats_password' => str_repeat('a', 64), 'service_secret' => str_repeat('d', 64), 'auto_settings_mode' => 1, 'web_service_mode' => 0, 'saaskey' => 'synthetic');
         setGeneratorSettings($d, $settings);
         // Synthetic pair per case, no identity lifecycle: a healthy previous-layout pair (<moduleDir>/etc/ssl/gnatsd.*) for the
         // accepted cases; for 'tls-failure' an INSTALLED own pair (<confDir>/tls/cti.*) whose certificate is then corrupted,

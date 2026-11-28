@@ -27,6 +27,7 @@ use MikoPBX\Core\System\Util;
 use MikoPBX\Common\Models\DialplanApplications;
 use MikoPBX\Modules\Setup\PbxExtensionSetupBase;
 use Modules\ModuleCTIClient\Lib\AmigoDaemons;
+use Modules\ModuleCTIClient\Lib\ServiceSecret;
 use Modules\ModuleCTIClient\Models\ModuleCTIClient;
 
 /**
@@ -71,6 +72,20 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
 
             if (empty($settings->nats_password)) {
                 $settings->nats_password = bin2hex(random_bytes(32));
+            }
+
+            // PT-1159: независимый корень кредов ролей; слабый nats_password (md5(date) старых
+            // установок) в strict меняется, owner id туннеля VPS фиксируется до смены.
+            if (empty($settings->service_secret)) {
+                $settings->service_secret = ServiceSecret::generate();
+            }
+            if (ServiceSecret::needsNatsRotation((string)$settings->nats_password, $settings->security_mode ?? null)) {
+                $rotation = ServiceSecret::rotation(
+                    (string)$settings->nats_password,
+                    (string)($settings->tunnel_owner_id ?? '')
+                );
+                $settings->nats_password = $rotation['nats_password'];
+                $settings->tunnel_owner_id = $rotation['tunnel_owner_id'];
             }
 
             // Приложение для авторизации внешней панели.

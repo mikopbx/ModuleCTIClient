@@ -16,11 +16,11 @@ final class SecurityStatus
 
     /**
      * /security/status отвечает только ролям service_users — модуль
-     * Читает под ролью module (пароль выводится из nats_password).
+     * Читает под ролью module (пароль выводится из service_secret).
      */
-    public static function readLocal(?string $natsPassword = null, ?string $url = null): ?array
+    public static function readLocal(?string $serviceSecret = null, ?string $url = null): ?array
     {
-        $body = self::httpGet($url ?? 'http://127.0.0.1:8222/security/status', $natsPassword);
+        $body = self::httpGet($url ?? 'http://127.0.0.1:8222/security/status', $serviceSecret);
         if ($body === null) { return null; }
         $data = json_decode($body, true);
         return is_array($data) ? $data : null;
@@ -30,9 +30,9 @@ final class SecurityStatus
      * S-15: телеметрия legacy из /varz gnatsd (блок cti). Возвращает null,
      * если gnatsd недоступен или блок отсутствует (старый бинарник).
      */
-    public static function readTelemetry(?string $url = null, ?string $natsPassword = null): ?array
+    public static function readTelemetry(?string $url = null, ?string $serviceSecret = null): ?array
     {
-        $body = self::httpGet($url ?? 'http://127.0.0.1:8222/varz', $natsPassword);
+        $body = self::httpGet($url ?? 'http://127.0.0.1:8222/varz', $serviceSecret);
         if ($body === null) { return null; }
         $data = json_decode($body, true);
         if (!is_array($data) || !isset($data['cti']) || !is_array($data['cti'])) { return null; }
@@ -40,9 +40,9 @@ final class SecurityStatus
     }
 
     /** GET с таймаутом 2с; без прокси; Basic роли module. null при любой ошибке. */
-    private static function httpGet(string $url, ?string $natsPassword = null): ?string
+    private static function httpGet(string $url, ?string $serviceSecret = null): ?string
     {
-        $userPwd = ServiceRoleCredentials::moduleUserPwd((string)$natsPassword);
+        $userPwd = ServiceRoleCredentials::moduleUserPwd((string)$serviceSecret);
         // curl — основной путь (стендовые PHP); file_get_contents — фолбэк
         // для окружений без curl-расширения (локальные тесты).
         if (function_exists('curl_init')) {

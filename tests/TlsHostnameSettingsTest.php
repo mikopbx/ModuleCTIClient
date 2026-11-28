@@ -34,6 +34,7 @@ namespace Phalcon\Forms\Element {
 namespace {
     require dirname(__DIR__) . '/Lib/CrmTypes.php';
     require dirname(__DIR__) . '/Lib/SecurityMode.php';
+    require dirname(__DIR__) . '/Lib/ServiceSecret.php';
     require dirname(__DIR__) . '/Lib/TlsCertificateInspector.php';
     require dirname(__DIR__) . '/Models/ModuleCTIClient.php';
     require dirname(__DIR__) . '/App/Forms/ModuleCTIClientForm.php';

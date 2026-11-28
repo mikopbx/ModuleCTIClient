@@ -16,6 +16,7 @@ namespace Modules\ModuleCTIClient\Models {
     class ModuleCTIClient {
         public static $next = false;
         public $nats_password = '';
+        public $service_secret = '';
         public $saved = false;
         static function findFirst() { return self::$next; }
         function save() { $this->saved = true; return true; }
