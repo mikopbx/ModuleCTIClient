@@ -97,7 +97,7 @@ return [
     'mod_cti_LegacyClientsCount' => 'Legacy client connections (total)',
     'mod_cti_LegacyClientsActive' => 'active now',
     'mod_cti_AllowLegacyClients' => 'Allow legacy clients',
-    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. Daemon management is denied; spying remains available to legacy clients. Disabled by default.',
+    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. Daemon management is denied; spying remains available to legacy clients. Disabled by default on new installs; upgrades from versions without this switch keep it enabled.',
 
     // PT-1126: 1C integration
     'mod_cti_Integration1cTitle' => 'Access for the 1C client (PT4 extension)',

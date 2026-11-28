@@ -95,7 +95,8 @@ final class ServiceSecret
      * существующим полям модели), затем заново применяет upgradeForInstall: старый md5
      * nats_password не должен откатывать ротацию, сделанную в installDB. В legacy_compatible
      * старый пароль сохраняется (он нужен старым клиентам), в strict — меняется, а owner id
-     * фиксируется от копируемого значения. $fallbackSeedFor($settings) — seed moduleUniqueID|remote base dir
+     * фиксируется от копируемого значения. Старая строка без security_mode (версия до переключателя)
+     * считается обновлением и получает legacy_compatible. $fallbackSeedFor($settings) — seed moduleUniqueID|remote base dir
      * по значениям после копирования (remote_bin_dir тоже мог прийти из старой строки).
      */
     public static function mergeOldSettings(object $settings, array $oldSettings, callable $fallbackSeedFor): void
@@ -108,6 +109,20 @@ final class ServiceSecret
             if (isset($oldSettings[$key])) {
                 $settings->$key = $oldSettings[$key];
             }
+        }
+        // Настоящая старая строка — ассоциативный массив колонок. Пустой результат fetchOne ([] или (array)false = [false])
+        // строкой не считается: это новая установка, и режим по умолчанию (strict) менять нельзя.
+        $hasOldRow = false;
+        foreach (array_keys($oldSettings) as $key) {
+            if (is_string($key)) {
+                $hasOldRow = true;
+                break;
+            }
+        }
+        // Старая строка без security_mode — версия без переключателя режима: остаёмся в legacy_compatible,
+        // иначе обновление ротирует nats_password и оборвёт старых клиентов.
+        if ($hasOldRow && !isset($oldSettings['security_mode'])) {
+            $settings->security_mode = SecurityMode::LEGACY;
         }
         self::upgradeForInstall($settings, (string)$fallbackSeedFor($settings));
     }

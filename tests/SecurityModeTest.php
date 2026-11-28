@@ -27,4 +27,19 @@ foreach ([null, '', 'strict', 'unknown'] as $value) {
         throw new RuntimeException('Strict NATS flags wrong');
     }
 }
+// modeForUpgrade: новая установка — strict; обновление со схемы без переключателя — legacy_compatible;
+// обновление со схемы, где режим уже был, сохраняет выбранный режим.
+foreach ([
+    [false, false, 'strict', 'strict'],
+    [false, false, null, 'strict'],
+    [true, false, 'strict', 'legacy_compatible'],
+    [true, false, null, 'legacy_compatible'],
+    [true, true, 'strict', 'strict'],
+    [true, true, 'legacy_compatible', 'legacy_compatible'],
+    [true, true, null, 'strict'],
+] as [$rowExisted, $hadModeColumn, $current, $expected]) {
+    if (SecurityMode::modeForUpgrade($rowExisted, $hadModeColumn, $current) !== $expected) {
+        throw new RuntimeException('modeForUpgrade failed: ' . var_export([$rowExisted, $hadModeColumn, $current], true));
+    }
+}
 echo "PASS SecurityMode\n";
