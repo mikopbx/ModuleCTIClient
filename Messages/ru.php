@@ -81,7 +81,7 @@ return [
 
     // PT-1126: интеграция 1С
     'mod_cti_Integration1cTitle' => 'Доступ для клиента 1С (расширение ПТ4)',
-    'mod_cti_Integration1cHint' => 'Введите эти данные в мастере настройки телефонии 1С. Логин/пароль — для NATS-компоненты, ключ — для HTTP-запросов (подпись X-Auth-Version: 2). Ротация пароля NATS в настройках модуля отзывает доступ.',
+    'mod_cti_Integration1cHint' => 'Введите эти данные в мастере настройки телефонии 1С. Логин/пароль — для NATS-компоненты, ключ — для HTTP-запросов (подпись X-Auth-Version: 2). Учётные данные не зависят от пароля NATS и не меняются при смене режима безопасности.',
     'mod_cti_Integration1cLogin' => 'Логин',
     'mod_cti_Integration1cPassword' => 'Пароль',
     'mod_cti_Integration1cHttpKey' => 'Ключ HTTP',
