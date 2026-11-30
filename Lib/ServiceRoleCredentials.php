@@ -13,7 +13,7 @@ namespace Modules\ModuleCTIClient\Lib;
  */
 final class ServiceRoleCredentials
 {
-    public const ROLES = ['crmd', 'amid', 'chats', 'tg', 'max', 'module'];
+    public const ROLES = ['crmd', 'amid', 'chats', 'tg', 'max', 'module', 'proxy'];
 
     public static function password(string $serviceSecret, string $role): string
     {

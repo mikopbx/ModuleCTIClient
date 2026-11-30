@@ -5,7 +5,7 @@ function requireCapability($ok, $message) { if (!$ok) { throw new RuntimeExcepti
 $dir = sys_get_temp_dir() . '/cti-capability-' . uniqid(); mkdir($dir, 0700);
 $path = $dir . '/binary';
 $sets = array(
-    'gnatsd-cti' => array('cti-device-v2', '/pbx/auth/challenge/confirm', 'allow_legacy_auth', 'legacy_unsigned', 'tls_port'),
+    'gnatsd-cti' => array('cti-device-v2', '/pbx/auth/challenge/confirm', 'allow_legacy_auth', 'legacy_unsigned', 'tls_port', '/pbx/proxy/verify'),
     'crmd' => array('security_mode', 'device enrollment required', 'PIN authentication rate limit exceeded', 'unknown security_mode')
 );
 try {
@@ -35,8 +35,14 @@ try {
             chmod($path, 0600);
         } else { echo "SKIP POSIX unreadable file check on Windows\n"; }
     }
+    // proxy: маркер PT-1166 (proxyClientAuthCapability в proxy) — в том числе на границе блока чтения.
+    requireCapability(!BinaryCapabilities::supportsProxyClientAuth($path . '.missing'), 'Missing proxy accepted');
+    file_put_contents($path, 'Proxy-Authenticate security_mode');
+    requireCapability(!BinaryCapabilities::supportsProxyClientAuth($path), 'Old proxy accepted');
+    file_put_contents($path, str_repeat('x', 65530) . 'cti-proxy-client-auth-v1');
+    requireCapability(BinaryCapabilities::supportsProxyClientAuth($path), 'Proxy with client auth refused');
     $h = fopen($path, 'wb'); fseek($h, 134217728); fwrite($h, 'x'); fclose($h); clearstatcache(true, $path);
     requireCapability(!BinaryCapabilities::supportsStrict($path, 'gnatsd-cti'), 'Oversized artifact accepted');
     requireCapability(!BinaryCapabilities::supportsStrict($path, 'unknown'), 'Unknown service accepted');
-    echo "PASS BinaryCapabilities missing/old/partial/complete/boundary/size checks\n";
+    echo "PASS BinaryCapabilities missing/old/partial/complete/boundary/size checks, proxy client auth marker\n";
 } finally { @chmod($path, 0600); @unlink($path); rmdir($dir); }

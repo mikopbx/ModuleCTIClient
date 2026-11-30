@@ -95,8 +95,9 @@ function psDaemon($dir, $address, $withBinaries = true) {
     $p->setValue($d, array('cti_tls_hostname' => $address, 'security_mode' => 'strict', 'debug_mode' => 0,
         'nats_password' => str_repeat('a', 64), 'service_secret' => str_repeat('d', 64), 'auto_settings_mode' => 1, 'saaskey' => 'synthetic'));
     if ($withBinaries) {
-        file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users');
+        file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users /pbx/proxy/verify');
         file_put_contents($dirs['binDir'] . '/crmd', 'security_mode device enrollment required PIN authentication rate limit exceeded unknown security_mode');
+        file_put_contents($dirs['binDir'] . '/proxyd', 'Proxy-Authenticate cti-proxy-client-auth-v1');
     }
     $GLOBALS['psProcesses'] = array(); $GLOBALS['psSourceReads'] = 0; $GLOBALS['psSource'] = array('state' => 'absent', 'sourceId' => 'fixture');
     return $d;

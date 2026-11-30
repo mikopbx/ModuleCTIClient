@@ -48,7 +48,7 @@ function setGeneratorSettings($object, $settings) { $p = new ReflectionProperty(
 
 $failures = array();
 try {
-    file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users');
+    file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users /pbx/proxy/verify');
     file_put_contents($dirs['binDir'] . '/crmd', 'security_mode device enrollment required PIN authentication rate limit exceeded unknown security_mode');
     $pairDir = $dirs['moduleDir'] . '/etc/ssl';
     mkdir($pairDir, 0700, true);

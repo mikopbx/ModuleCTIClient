@@ -28,16 +28,17 @@ function removeTree($p) { if (is_link($p) || !is_dir($p)) { @unlink($p); return;
 function invokeGenerator($object, $name) { $m = new ReflectionMethod($object, $name); $m->setAccessible(true); $m->invoke($object); }
 function setGeneratorSettings($object, $settings) { $p = new ReflectionProperty($object, 'module_settings'); $p->setAccessible(true); $p->setValue($object, $settings); }
 $markers = array(
-    'gnatsd-cti' => 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users',
+    'gnatsd-cti' => 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users /pbx/proxy/verify',
     'crmd' => 'security_mode device enrollment required PIN authentication rate limit exceeded unknown security_mode'
 );
 $failures = array();
 try {
-    foreach (array('missing-gnats','old-gnats','partial-gnats','old-crm','tls-failure','strict-ok','legacy-ok') as $case) {
+    foreach (array('missing-gnats','old-gnats','partial-gnats','gnats-without-proxy-verify','old-crm','tls-failure','strict-ok','legacy-ok') as $case) {
         foreach ($markers as $binary => $data) { file_put_contents($dirs['binDir'] . '/' . $binary, $data); }
         if ($case === 'missing-gnats') { unlink($dirs['binDir'] . '/gnatsd-cti'); }
         if ($case === 'old-gnats') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'security_mode tls_port service_users'); }
         if ($case === 'partial-gnats') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', str_replace('cti-device-v2', '', $markers['gnatsd-cti'])); }
+        if ($case === 'gnats-without-proxy-verify') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', str_replace('/pbx/proxy/verify', '', $markers['gnatsd-cti'])); }
         if ($case === 'old-crm') { file_put_contents($dirs['binDir'] . '/crmd', 'security_mode'); }
         $settings = array('cti_tls_hostname' => 'pbx.test', 'security_mode' => $case === 'legacy-ok' ? 'legacy_compatible' : 'strict', 'debug_mode' => 0, 'nats_password' => str_repeat('a', 64), 'service_secret' => str_repeat('d', 64), 'auto_settings_mode' => 1, 'web_service_mode' => 0, 'saaskey' => 'synthetic');
         setGeneratorSettings($d, $settings);

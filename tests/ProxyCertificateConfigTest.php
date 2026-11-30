@@ -55,8 +55,9 @@ try {
             $oldCert = $oldDir . '/proxyserver.pem'; $oldKey = $oldDir . '/proxyserver.key';
             file_put_contents($oldCert, 'old-proxy-cert'); file_put_contents($oldKey, 'old-proxy-key');
             if ($case === 'owner-failure') {
-                file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users');
+                file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users /pbx/proxy/verify');
                 file_put_contents($dirs['binDir'] . '/crmd', 'security_mode device enrollment required PIN authentication rate limit exceeded unknown security_mode');
+                file_put_contents($dirs['binDir'] . '/proxyd', 'Proxy-Authenticate cti-proxy-client-auth-v1');
                 $GLOBALS['proxyOwnerFail'] = true;
                 $bad = CtiTlsPair::prepare('pbx.test', $paths, $dirs['moduleDir'], $absent);
                 proxyExpect(!$bad['ok'] && !is_file($paths['ownCert']) && !is_file($paths['ownKey']), 'ownership failure cannot publish a pair (no key-only or cert-only leftover)');
@@ -72,8 +73,9 @@ try {
             elseif ($case !== 'missing-hostname') {
                 $initial = CtiTlsPair::prepare('pbx.test', $paths, $dirs['moduleDir'], $absent); proxyExpect($initial['ok'] && $initial['certPath'] === $cert && $initial['keyPath'] === $key, json_encode($initial));
             }
-            file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users');
+            file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'cti-device-v2 /pbx/auth/challenge/confirm allow_legacy_auth legacy_unsigned tls_port https_port security_mode service_users /pbx/proxy/verify');
             file_put_contents($dirs['binDir'] . '/crmd', 'security_mode device enrollment required PIN authentication rate limit exceeded unknown security_mode');
+            file_put_contents($dirs['binDir'] . '/proxyd', 'Proxy-Authenticate cti-proxy-client-auth-v1');
             if ($case === 'old-gnats') { file_put_contents($dirs['binDir'] . '/gnatsd-cti', 'security_mode tls_port https_port'); }
             if ($case === 'missing-crm') { unlink($dirs['binDir'] . '/crmd'); }
             if ($case === 'corrupt') { file_put_contents($cert, 'corrupt-existing-identity'); }

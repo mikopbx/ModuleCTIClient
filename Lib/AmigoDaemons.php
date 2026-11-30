@@ -4613,8 +4613,12 @@ class AmigoDaemons extends Injectable
         $tlsCertificate = $this->prepareGnatsTlsCertificate();
         $logDir = "{$this->dirs['logDir']}/" . self::SERVICE_PROXY;
         Util::mwMkdir($logDir);
+        $securityMode = SecurityMode::normalize($this->module_settings['security_mode'] ?? null);
 
         $settings_proxy = [
+            'max_tunnels' => 512,
+            'max_tunnels_per_ip' => 64,
+            'tunnel_idle_timeout' => 900,
             'log_level' => intval($this->module_settings['debug_mode']) === 1 ? 5 : 2,
             'log_path' => $logDir,
             'mq' => [
@@ -4631,6 +4635,24 @@ class AmigoDaemons extends Injectable
                 . $this->module_settings['server1chost'] . ':' . $this->module_settings['server1cport'],
             ],
         ];
+
+        // Клиентская аутентификация :8002 — только strict: proxy проверяет Proxy-Authorization
+        // через gnatsd (HTTPS 8298, loopback) под ролью proxy. В legacy_compatible auth не пишется.
+        // security_mode/auth — только для бинаря proxy с маркером PT-1166; иначе proxy остаётся
+        // legacy (старый бинарь их игнорирует), strict для NATS не отключается.
+        if (BinaryCapabilities::supportsProxyClientAuth($this->dirs['binDir'] . '/' . self::SERVICE_PROXY)) {
+            $settings_proxy['security_mode'] = $securityMode;
+            $serviceSecret = (string)($this->module_settings['service_secret'] ?? '');
+            if ($securityMode === SecurityMode::STRICT && $serviceSecret !== '') {
+                $settings_proxy['auth'] = [
+                    'url' => 'https://127.0.0.1:8298/pbx/proxy/verify',
+                    'user' => 'proxy',
+                    'password' => ServiceRoleCredentials::password($serviceSecret, 'proxy'),
+                ];
+            }
+        } elseif ($securityMode === SecurityMode::STRICT) {
+            Util::sysLogMsg(self::class, 'proxyd binary without client authentication support; proxy :8002 stays legacy until proxyd is updated', LOG_WARNING);
+        }
 
         SecretConfigWriter::write("{$this->dirs['confDir']}/proxy.json", $settings_proxy);
     }
