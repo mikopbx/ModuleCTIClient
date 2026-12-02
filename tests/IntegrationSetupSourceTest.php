@@ -141,6 +141,11 @@ namespace {
             'non-integration source is not filtered');
     };
 
+    $tests['messengerLegacyIpsIsMappedByPhalcon'] = function () {
+        $property = new \ReflectionProperty(\Modules\ModuleCTIClient\Models\ModuleCTIClient::class, 'messenger_legacy_ips');
+        setupSourceAssert(strpos((string)$property->getDocComment(), '@Column(') !== false,
+            'новая настройка должна входить в схему БД и метаданные Phalcon');
+    };
     $tests['messengerLegacyIpsRequireGuiSessionAndAcl'] = function () {
         $stored = ['messenger_legacy_ips' => '192.0.2.5'];
         $post = ['cti_full_form' => '1', 'messenger_legacy_ips' => '192.0.2.10, 192.0.2.10'];
