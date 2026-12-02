@@ -32,6 +32,7 @@ use MikoPBX\Common\Providers\LanguageProvider;
 use MikoPBX\Modules\PbxExtensionUtils;
 use Modules\ModuleCTIClient\App\Forms\ModuleCTIClientForm;
 use Modules\ModuleCTIClient\Lib\AmigoDaemons;
+use Modules\ModuleCTIClient\Lib\MessengerProvisioning;
 use Modules\ModuleCTIClient\Lib\MikoPBXVersion;
 use Modules\ModuleCTIClient\Lib\UserListFilter;
 use Modules\ModuleCTIClient\Models\ModuleCTIClient;
@@ -585,6 +586,17 @@ class ModuleCTIClientController extends BaseController
             $data['cti_tls_hostname'] = $hostname;
         }
 
+        $messengerLegacyIps = null;
+        // /pbx/setup может вызывать save без GUI-сессии, в том числе со старым серверным ключом.
+        if (array_key_exists('messenger_legacy_ips', $data) && $this->tlsAdminPrincipal('save') !== null) {
+            $messengerLegacyIps = MessengerProvisioning::normalize($data['messenger_legacy_ips']);
+            if ($messengerLegacyIps === null) {
+                $this->flash->error($this->translation->_('mod_cti_MessengerLegacyIpsInvalid'));
+                $this->view->success = false;
+                return;
+            }
+        }
+
         // Find or create a ModuleCTIClient record
         $record = ModuleCTIClient::findFirst();
         if (!$record) {
@@ -690,6 +702,10 @@ class ModuleCTIClientController extends BaseController
             $record->cti_tls_hostname = $data['cti_tls_hostname'];
         }
 
+        if ($messengerLegacyIps !== null) {
+            $record->messenger_legacy_ips = $messengerLegacyIps;
+        }
+
         // Update the record with the form data
         foreach ($record as $key => $value) {
             switch ($key) {
@@ -700,6 +716,7 @@ class ModuleCTIClientController extends BaseController
                 case 'tunnel_owner_id':
                     break;
                 case 'cti_tls_hostname':
+                case 'messenger_legacy_ips':
                     // Canonicalized and assigned explicitly above; never pass through the generic writer.
                     break;
                 case 'security_mode':

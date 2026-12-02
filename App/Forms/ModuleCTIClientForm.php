@@ -106,6 +106,7 @@ class ModuleCTIClientForm extends Form
             \Modules\ModuleCTIClient\Lib\SecurityMode::allowsLegacy($entity->security_mode ?? null),
             'legacy_compatible'
         );
+        $this->add(new Text('messenger_legacy_ips', ['placeholder' => '192.0.2.10, 192.0.2.11', 'maxlength' => 4096]));
 
         // Set CallerID by 1C data
         $this->addCheckBox('setup_caller_id', intval($entity->setup_caller_id) === 1);

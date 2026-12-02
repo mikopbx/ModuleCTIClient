@@ -97,7 +97,10 @@ return [
     'mod_cti_LegacyClientsCount' => 'Legacy client connections (total)',
     'mod_cti_LegacyClientsActive' => 'active now',
     'mod_cti_AllowLegacyClients' => 'Allow legacy clients',
-    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. Daemon management is denied; spying remains available to legacy clients. Disabled by default on new installs; upgrades from versions without this switch keep it enabled.',
+    'mod_cti_MessengerLegacyIps' => '1C server IP addresses for legacy messenger setup',
+    'mod_cti_MessengerLegacyIpsHint' => 'Only applies when legacy clients are allowed. Enter direct 1C server IP addresses separated by commas. Leave empty to deny unsigned setup requests. Never use a shared NAT or proxy address.',
+    'mod_cti_MessengerLegacyIpsInvalid' => 'Enter individual IPv4 or IPv6 addresses reachable from the PBX. Do not use local-only addresses, subnets, or hostnames.',
+    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. General daemon management is denied; spying remains available to legacy clients. Disabled by default on new installs; upgrades from versions without this switch keep it enabled.',
 
     // PT-1126: 1C integration
     'mod_cti_Integration1cTitle' => 'Access for the 1C client (PT4 extension)',

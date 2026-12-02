@@ -519,6 +519,11 @@ class AmigoDaemons extends Injectable
 
         // Strict требует проверенный TLS; не публикуем неполную конфигурацию.
         $gnatsBinary = $this->dirs['binDir'] . '/' . self::SERVICE_GNATS;
+        $config .= MessengerProvisioning::configLines(
+            $gnatsBinary,
+            $this->module_settings['messenger_legacy_ips'] ?? '',
+            function (): string { return $this->getManagerToken(); }
+        );
         if ($securityMode === SecurityMode::STRICT || TlsCertificate::binarySupportsTls($gnatsBinary)) {
             $tlsCertificate = $this->prepareGnatsTlsCertificate();
             $config .= "https_port: 8298 \n";

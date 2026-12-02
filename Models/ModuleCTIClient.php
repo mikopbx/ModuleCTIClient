@@ -154,6 +154,9 @@ class ModuleCTIClient extends ModulesModelsBase
      */
     public ?string $security_mode = 'strict';
 
+    /** IP серверов 1С для управления мессенджерами в режиме совместимости. */
+    public ?string $messenger_legacy_ips = '';
+
     /**
      * Explicit CTI TLS ASCII FQDN; empty until configured by the administrator.
      *

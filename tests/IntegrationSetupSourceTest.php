@@ -13,7 +13,11 @@ namespace MikoPBX\Modules\Models {
     }
 }
 namespace MikoPBX\AdminCabinet\Controllers {
-    class BaseController { public $request; public $flash; public $view; public $translation; }
+    class BaseController { public $request; public $flash; public $view; public $translation; public $di; public $session; }
+    class SessionController { const SESSION_ID = 'test-session'; }
+}
+namespace MikoPBX\Common\Providers {
+    class AclProvider { const SERVICE_NAME = 'acl'; }
 }
 namespace Modules\ModuleCTIClient\Lib {
     class AmigoDaemons {
@@ -26,6 +30,7 @@ namespace Modules\ModuleCTIClient\Lib {
 }
 namespace {
     require dirname(__DIR__) . '/Lib/CrmTypes.php';
+    require dirname(__DIR__) . '/Lib/MessengerProvisioning.php';
     require dirname(__DIR__) . '/Lib/SecurityMode.php';
     require dirname(__DIR__) . '/Lib/ServiceSecret.php';
     require dirname(__DIR__) . '/Lib/TlsCertificateInspector.php';
@@ -49,7 +54,7 @@ namespace {
     function setupSourceAssert($condition, $message) { if (!$condition) { throw new \RuntimeException($message); } }
 
     /** @return array{0: \Modules\ModuleCTIClient\Models\ModuleCTIClient, 1: array, 2: object} */
-    function setupSourceSave(array $post, $source, array $stored = array()) {
+    function setupSourceSave(array $post, $source, array $stored = array(), bool $guiAdmin = false) {
         $record = new \Modules\ModuleCTIClient\Models\ModuleCTIClient();
         $record->id = '1';
         $record->crm_type = '1c';
@@ -68,6 +73,16 @@ namespace {
         $controller->flash = new SetupSourceFlash();
         $controller->view = new \stdClass();
         $controller->translation = new SetupSourceTranslation();
+        $controller->di = new class {
+            public function has($name) { return false; }
+            public function get($name) { return $this; }
+            public function isAllowed($role, $resource, $action) { return $role === 'admin'; }
+        };
+        $controller->session = new class($guiAdmin) {
+            private $guiAdmin;
+            public function __construct(bool $guiAdmin) { $this->guiAdmin = $guiAdmin; }
+            public function get($name) { return $this->guiAdmin ? ['role' => 'admin'] : null; }
+        };
         $controller->saveAction();
         return array(\MikoPBX\Modules\Models\ModulesModelsBase::$record, $before, $controller);
     }
@@ -83,7 +98,8 @@ namespace {
 
     $forged = array('remote_host' => 'evil.example', 'security_mode' => 'legacy_compatible',
         'allow_legacy_clients' => 'on', 'crm_type' => 'none', 'cti_full_form' => '1', 'debug_mode' => 'on',
-        'remote_whatsapp' => 'on', 'cti_tls_hostname' => 'evil.example', 'nats_password' => 'x');
+        'remote_whatsapp' => 'on', 'cti_tls_hostname' => 'evil.example', 'nats_password' => 'x',
+        'messenger_legacy_ips' => '192.0.2.99');
 
     $tests = array();
     $tests['integrationSourceWritesOnlyDatabase'] = function () use ($forged) {
@@ -123,6 +139,20 @@ namespace {
         list($record, $before, $controller) = setupSourceSave(array('crm_type' => 'none', 'database' => 'x'), 'admin');
         setupSourceAssert($record->crm_type === 'none' && $record->database === 'x',
             'non-integration source is not filtered');
+    };
+
+    $tests['messengerLegacyIpsRequireGuiSessionAndAcl'] = function () {
+        $stored = ['messenger_legacy_ips' => '192.0.2.5'];
+        $post = ['cti_full_form' => '1', 'messenger_legacy_ips' => '192.0.2.10, 192.0.2.10'];
+        list($record) = setupSourceSave($post, null, $stored);
+        setupSourceAssert($record->messenger_legacy_ips === '192.0.2.5', 'POST без GUI не меняет список');
+        list($record) = setupSourceSave($post, null, $stored, true);
+        setupSourceAssert($record->messenger_legacy_ips === '192.0.2.10', 'GUI сохраняет канонический список');
+        list($record, , $controller) = setupSourceSave(['messenger_legacy_ips' => '192.0.2.0/24'], null, $stored, true);
+        setupSourceAssert(!$controller->view->success && $record->messenger_legacy_ips === '192.0.2.5',
+            'GUI не сохраняет некорректный список');
+        list($record) = setupSourceSave(['messenger_legacy_ips' => ''], null, $stored, true);
+        setupSourceAssert($record->messenger_legacy_ips === '', 'GUI очищает список');
     };
 
     // PT-1159: legacy_compatible → strict меняет nats_password, owner id туннеля фиксируется.
