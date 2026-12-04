@@ -35,7 +35,11 @@ final class PbxCertificateSource
             // Missing tooling is an operational fault; it must not be reported as a bad certificate/key pair.
             if ($configured && !self::pairToolsAvailable()) { return self::error($sourceId, 'openssl_unavailable'); }
             $configuredPair = $configured ? self::pair($cert, $key) : null;
-            if ($configured && $configuredPair === null) {
+            // Modern cores write the pair Nginx actually serves to the selected files, so an unusable configured pair is
+            // judged by those files below (e.g. the 2026.9 default with CN/SAN "(none)"). Old cores and an empty runtime
+            // give no such evidence and stay manual guidance.
+            $configuredUnusable = $configured && $configuredPair === null;
+            if ($configuredUnusable && $platform['mode'] !== 'modern') {
                 return self::error($sourceId, 'source_selection_unknown');
             }
 
@@ -49,6 +53,9 @@ final class PbxCertificateSource
                 }
             }
             if ($runtimeCert['state'] === 'absent' && $runtimeKey['state'] === 'absent') {
+                if ($configuredUnusable) {
+                    return self::error($sourceId, 'source_selection_unknown');
+                }
                 return $configured
                     ? self::present('pbx_https_configured_pending', $configuredPair)
                     : array('state' => 'absent', 'sourceId' => $sourceId);
@@ -66,7 +73,7 @@ final class PbxCertificateSource
             if ($runtimePair === null) {
                 return self::error($sourceId, 'source_invalid');
             }
-            if ($configured && $configuredPair['identity'] !== $runtimePair['identity']) {
+            if ($configured && !$configuredUnusable && $configuredPair['identity'] !== $runtimePair['identity']) {
                 return self::error($sourceId, 'source_mismatch');
             }
             return self::present($sourceId, $runtimePair);

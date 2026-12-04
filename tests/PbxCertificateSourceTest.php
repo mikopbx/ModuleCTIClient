@@ -47,10 +47,10 @@ namespace {
     function sourceAssert($condition, $message) {
         if (!$condition) { throw new \RuntimeException($message); }
     }
-    function sourcePair($name, $dir, $withSan = true) {
+    function sourcePair($name, $dir, $withSan = true, $san = 'DNS:pbx.test') {
         $config = $dir . '/openssl.cnf';
         file_put_contents($config, "[req]\ndistinguished_name=dn\n[dn]\n[v3]\nbasicConstraints=CA:FALSE\n"
-            . ($withSan ? "subjectAltName=DNS:pbx.test\n" : ''));
+            . ($withSan ? "subjectAltName=$san\n" : ''));
         $key = openssl_pkey_new(array('private_key_bits' => 2048, 'config' => $config));
         $csr = openssl_csr_new(array('commonName' => $name), $key, array('config' => $config));
         $cert = openssl_csr_sign($csr, null, $key, 2, array('config' => $config, 'x509_extensions' => 'v3'));
@@ -211,6 +211,24 @@ namespace {
         $inspection = Inspector::inspect($r['certPem'], $r['privateKeyPem'], 'pbx.test', $r['chainPem']);
         sourceAssert(!$inspection['ok'] && $inspection['errorCode'] === 'hostname_mismatch',
             'apply cannot borrow SAN from second cert or fall back to CN');
+    };
+    // MikoPBX 2026.9 stores its default self-signed pair (CN and SAN "(none)" when no hostname is set) in the settings and
+    // serves it from Nginx. The pair is unusable for CTI, but Nginx files show what is actually served: a determinate
+    // "cannot be used" that falls back to a generated leaf, not manual guidance.
+    $tests['modernUnusableConfiguredJudgedByServedRuntime'] = function () use ($dir, $pair) {
+        require_once dirname(__DIR__) . '/Lib/CtiTlsPair.php';
+        $default = sourcePair('(none)', $dir, true, 'DNS:(none)');
+        $r = sourceRead(sourceSettings($default), sourceFiles($default));
+        sourceAssert($r['state'] === 'error' && $r['errorCode'] === 'source_invalid', 'served unusable default pair is source_invalid, got '
+            . ($r['errorCode'] ?? $r['state']));
+        sourceAssert(\Modules\ModuleCTIClient\Lib\CtiTlsPair::plan($r, '172.16.32.164') === true, 'unusable PBX default leads to a generated leaf');
+        $r = sourceRead(sourceSettings($default), sourceFiles($pair));
+        sourceAssert($r['state'] === 'present' && $r['sourceId'] === 'pbx_nginx' && $r['certPem'] === $pair[0],
+            'core fallback pair actually served by Nginx is the source');
+        $r = sourceRead(sourceSettings($default), array());
+        sourceAssert($r['state'] === 'error' && $r['errorCode'] === 'source_selection_unknown', 'nothing served yet stays manual');
+        $r = sourceRead(sourceSettings($default), sourceFiles($default), 'old');
+        sourceAssert($r['state'] === 'error' && $r['errorCode'] === 'source_selection_unknown', 'old core behaviour unchanged');
     };
     $tests['oldStaleRuntimeUnknown'] = function () use ($pair) {
         $r = sourceRead(array(), sourceFiles($pair), 'old');
