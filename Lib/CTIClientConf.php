@@ -354,6 +354,15 @@ class CTIClientConf extends ConfigClass
                         'portToKey'   => '',
                     ],
                     [
+                        // strict: Панель подключается к NATS по TLS (tls_port в конфиге gnatsd).
+                        'portfrom'    => 4228,
+                        'portto'      => 4228,
+                        'protocol'    => 'tcp',
+                        'name'        => 'NatsTlsPort',
+                        'portFromKey' => '',
+                        'portToKey'   => '',
+                    ],
+                    [
                         'portfrom'    => 8002,
                         'portto'      => 8002,
                         'protocol'    => 'tcp',
