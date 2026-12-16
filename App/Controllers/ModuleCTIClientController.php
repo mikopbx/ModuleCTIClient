@@ -586,12 +586,12 @@ class ModuleCTIClientController extends BaseController
             $data['cti_tls_hostname'] = $hostname;
         }
 
-        $messengerLegacyIps = null;
+        $legacy1cIps = null;
         // /pbx/setup может вызывать save без GUI-сессии, в том числе со старым серверным ключом.
-        if (array_key_exists('messenger_legacy_ips', $data) && $this->tlsAdminPrincipal('save') !== null) {
-            $messengerLegacyIps = MessengerProvisioning::normalize($data['messenger_legacy_ips']);
-            if ($messengerLegacyIps === null) {
-                $this->flash->error($this->translation->_('mod_cti_MessengerLegacyIpsInvalid'));
+        if (array_key_exists('legacy_1c_ips', $data) && $this->tlsAdminPrincipal('save') !== null) {
+            $legacy1cIps = MessengerProvisioning::normalize($data['legacy_1c_ips']);
+            if ($legacy1cIps === null) {
+                $this->flash->error($this->translation->_('mod_cti_Legacy1cIpsInvalid'));
                 $this->view->success = false;
                 return;
             }
@@ -702,8 +702,8 @@ class ModuleCTIClientController extends BaseController
             $record->cti_tls_hostname = $data['cti_tls_hostname'];
         }
 
-        if ($messengerLegacyIps !== null) {
-            $record->messenger_legacy_ips = $messengerLegacyIps;
+        if ($legacy1cIps !== null) {
+            $record->legacy_1c_ips = $legacy1cIps;
         }
 
         // Update the record with the form data
@@ -716,7 +716,7 @@ class ModuleCTIClientController extends BaseController
                 case 'tunnel_owner_id':
                     break;
                 case 'cti_tls_hostname':
-                case 'messenger_legacy_ips':
+                case 'legacy_1c_ips':
                     // Canonicalized and assigned explicitly above; never pass through the generic writer.
                     break;
                 case 'security_mode':

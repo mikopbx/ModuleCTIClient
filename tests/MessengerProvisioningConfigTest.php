@@ -33,13 +33,16 @@ try {
     checkMessenger(MessengerProvisioning::configLines($fixture, '192.0.2.10', $getToken), '');
     checkMessenger($calls, 0);
     file_put_contents($fixture, 'messenger_manager_token messenger_legacy_ips');
+    checkMessenger(MessengerProvisioning::configLines($fixture, '192.0.2.10', $getToken), '');
+    checkMessenger($calls, 0);
+    file_put_contents($fixture, 'messenger_manager_token legacy_1c_ips');
     checkMessenger(
         MessengerProvisioning::configLines($fixture, null, $getToken),
-        'messenger_manager_token: "' . $token . '"' . "\nmessenger_legacy_ips: []\n"
+        'messenger_manager_token: "' . $token . '"' . "\nlegacy_1c_ips: []\n"
     );
     checkMessenger(
         MessengerProvisioning::configLines($fixture, '192.0.2.10, 2001:db8::1', $getToken),
-        'messenger_manager_token: "' . $token . '"' . "\nmessenger_legacy_ips: [\"192.0.2.10\",\"2001:db8::1\"]\n"
+        'messenger_manager_token: "' . $token . '"' . "\nlegacy_1c_ips: [\"192.0.2.10\",\"2001:db8::1\"]\n"
     );
     checkMessenger(strpos(MessengerProvisioning::configLines($fixture, '127.0.0.1', $getToken), '127.0.0.1'), false);
 } finally {

@@ -157,9 +157,9 @@
                     {{ t._('mod_cti_LegacyClientsWarning') }}
                 </div>
                 <div class="field">
-                    <label for="messenger_legacy_ips">{{ t._('mod_cti_MessengerLegacyIps') }}</label>
-                    {{ form.render('messenger_legacy_ips') }}
-                    <small>{{ t._('mod_cti_MessengerLegacyIpsHint') }}</small>
+                    <label for="legacy_1c_ips">{{ t._('mod_cti_Legacy1cIps') }}</label>
+                    {{ form.render('legacy_1c_ips') }}
+                    <small>{{ t._('mod_cti_Legacy1cIpsHint') }}</small>
                 </div>
                 {% if integrationCredentials is not null %}
                 <div class="ui info message" id="integration-credentials">

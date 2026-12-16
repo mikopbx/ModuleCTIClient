@@ -37,7 +37,7 @@ final class MessengerProvisioning
     public static function configLines(string $binary, $allowlist, callable $getToken): string
     {
         // При обновлении PHP раньше бинаря не даём старому gnatsd незнакомые параметры.
-        if (!BinaryCapabilities::containsAll($binary, ['messenger_manager_token', 'messenger_legacy_ips'])) {
+        if (!BinaryCapabilities::containsAll($binary, ['messenger_manager_token', 'legacy_1c_ips'])) {
             return '';
         }
         $token = $getToken();
@@ -47,6 +47,6 @@ final class MessengerProvisioning
         $normalized = self::normalize($allowlist) ?? '';
         $addresses = $normalized === '' ? [] : explode(', ', $normalized);
         return 'messenger_manager_token: "' . $token . '"' . "\n"
-            . 'messenger_legacy_ips: ' . json_encode($addresses) . "\n";
+            . 'legacy_1c_ips: ' . json_encode($addresses) . "\n";
     }
 }

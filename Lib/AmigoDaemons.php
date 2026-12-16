@@ -521,7 +521,7 @@ class AmigoDaemons extends Injectable
         $gnatsBinary = $this->dirs['binDir'] . '/' . self::SERVICE_GNATS;
         $config .= MessengerProvisioning::configLines(
             $gnatsBinary,
-            $this->module_settings['messenger_legacy_ips'] ?? '',
+            $this->module_settings['legacy_1c_ips'] ?? '',
             function (): string { return $this->getManagerToken(); }
         );
         if ($securityMode === SecurityMode::STRICT || TlsCertificate::binarySupportsTls($gnatsBinary)) {

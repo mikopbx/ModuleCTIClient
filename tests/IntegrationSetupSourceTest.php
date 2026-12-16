@@ -99,7 +99,7 @@ namespace {
     $forged = array('remote_host' => 'evil.example', 'security_mode' => 'legacy_compatible',
         'allow_legacy_clients' => 'on', 'crm_type' => 'none', 'cti_full_form' => '1', 'debug_mode' => 'on',
         'remote_whatsapp' => 'on', 'cti_tls_hostname' => 'evil.example', 'nats_password' => 'x',
-        'messenger_legacy_ips' => '192.0.2.99');
+        'legacy_1c_ips' => '192.0.2.99');
 
     $tests = array();
     $tests['integrationSourceWritesOnlyDatabase'] = function () use ($forged) {
@@ -141,23 +141,23 @@ namespace {
             'non-integration source is not filtered');
     };
 
-    $tests['messengerLegacyIpsIsMappedByPhalcon'] = function () {
-        $property = new \ReflectionProperty(\Modules\ModuleCTIClient\Models\ModuleCTIClient::class, 'messenger_legacy_ips');
+    $tests['legacy1cIpsIsMappedByPhalcon'] = function () {
+        $property = new \ReflectionProperty(\Modules\ModuleCTIClient\Models\ModuleCTIClient::class, 'legacy_1c_ips');
         setupSourceAssert(strpos((string)$property->getDocComment(), '@Column(') !== false,
-            'новая настройка должна входить в схему БД и метаданные Phalcon');
+            'настройка должна входить в схему БД и метаданные Phalcon');
     };
-    $tests['messengerLegacyIpsRequireGuiSessionAndAcl'] = function () {
-        $stored = ['messenger_legacy_ips' => '192.0.2.5'];
-        $post = ['cti_full_form' => '1', 'messenger_legacy_ips' => '192.0.2.10, 192.0.2.10'];
+    $tests['legacy1cIpsRequireGuiSessionAndAcl'] = function () {
+        $stored = ['legacy_1c_ips' => '192.0.2.5'];
+        $post = ['cti_full_form' => '1', 'legacy_1c_ips' => '192.0.2.10, 192.0.2.10'];
         list($record) = setupSourceSave($post, null, $stored);
-        setupSourceAssert($record->messenger_legacy_ips === '192.0.2.5', 'POST без GUI не меняет список');
+        setupSourceAssert(($record->legacy_1c_ips ?? null) === '192.0.2.5', 'POST без GUI не меняет список');
         list($record) = setupSourceSave($post, null, $stored, true);
-        setupSourceAssert($record->messenger_legacy_ips === '192.0.2.10', 'GUI сохраняет канонический список');
-        list($record, , $controller) = setupSourceSave(['messenger_legacy_ips' => '192.0.2.0/24'], null, $stored, true);
-        setupSourceAssert(!$controller->view->success && $record->messenger_legacy_ips === '192.0.2.5',
+        setupSourceAssert(($record->legacy_1c_ips ?? null) === '192.0.2.10', 'GUI сохраняет канонический список');
+        list($record, , $controller) = setupSourceSave(['legacy_1c_ips' => '192.0.2.0/24'], null, $stored, true);
+        setupSourceAssert(!$controller->view->success && ($record->legacy_1c_ips ?? null) === '192.0.2.5',
             'GUI не сохраняет некорректный список');
-        list($record) = setupSourceSave(['messenger_legacy_ips' => ''], null, $stored, true);
-        setupSourceAssert($record->messenger_legacy_ips === '', 'GUI очищает список');
+        list($record) = setupSourceSave(['legacy_1c_ips' => ''], null, $stored, true);
+        setupSourceAssert(($record->legacy_1c_ips ?? null) === '', 'GUI очищает список');
     };
 
     // PT-1159: legacy_compatible → strict меняет nats_password, owner id туннеля фиксируется.
