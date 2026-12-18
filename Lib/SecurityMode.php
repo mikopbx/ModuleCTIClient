@@ -13,13 +13,23 @@ final class SecurityMode
     }
 
     /**
-     * Режим после установки/обновления модуля. Нет строки настроек (новая установка) — strict.
-     * Строка была, а колонки security_mode в схеме не было (версия без переключателя) —
-     * legacy_compatible, чтобы обновление не оборвало старых клиентов. Колонка была — выбранный режим.
+     * Режим из строки настроек (toArray()). Нет ключа security_mode — legacy_compatible: так выглядит
+     * строка версии без переключателя и строка при устаревшем кеше метаданных модели
+     * (Redis помнит схему до обновления). Явно записанное значение — как normalize().
+     */
+    public static function ofSettings(array $settings): string
+    {
+        return array_key_exists('security_mode', $settings) ? self::normalize($settings['security_mode']) : self::LEGACY;
+    }
+
+    /**
+     * Режим после установки/обновления модуля. Нет строки настроек (новая установка) или
+     * строка без колонки security_mode (версия без переключателя) — legacy_compatible: режим
+     * совместимости по умолчанию, strict включает только администратор. Колонка была — выбранный режим.
      */
     public static function modeForUpgrade(bool $rowExisted, bool $hadModeColumn, ?string $current): string
     {
-        if ($rowExisted && !$hadModeColumn) {
+        if (!$rowExisted || !$hadModeColumn) {
             return self::LEGACY;
         }
         return self::normalize($current);

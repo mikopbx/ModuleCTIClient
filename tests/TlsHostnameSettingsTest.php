@@ -18,6 +18,7 @@ namespace Modules\ModuleCTIClient\Lib {
         public function getRemoteServices() { return array(); }
         public function getRoutedRemoteServices() { return array(); }
         public function getRemoteServicesFromSettings($settings) { return array(); }
+        public static function remoteBaseDirFromSetting($remoteBinDir) { return '/opt/mikopbx-cti'; }
     }
 }
 namespace Phalcon\Forms {

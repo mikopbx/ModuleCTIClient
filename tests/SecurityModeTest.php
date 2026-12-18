@@ -27,11 +27,12 @@ foreach ([null, '', 'strict', 'unknown'] as $value) {
         throw new RuntimeException('Strict NATS flags wrong');
     }
 }
-// modeForUpgrade: новая установка — strict; обновление со схемы без переключателя — legacy_compatible;
+// modeForUpgrade: новая установка и обновление со схемы без переключателя — legacy_compatible;
 // обновление со схемы, где режим уже был, сохраняет выбранный режим.
 foreach ([
-    [false, false, 'strict', 'strict'],
-    [false, false, null, 'strict'],
+    [false, false, 'strict', 'legacy_compatible'],
+    [false, false, null, 'legacy_compatible'],
+    [false, true, 'strict', 'legacy_compatible'],
     [true, false, 'strict', 'legacy_compatible'],
     [true, false, null, 'legacy_compatible'],
     [true, true, 'strict', 'strict'],
@@ -40,6 +41,17 @@ foreach ([
 ] as [$rowExisted, $hadModeColumn, $current, $expected]) {
     if (SecurityMode::modeForUpgrade($rowExisted, $hadModeColumn, $current) !== $expected) {
         throw new RuntimeException('modeForUpgrade failed: ' . var_export([$rowExisted, $hadModeColumn, $current], true));
+    }
+}
+// Строка настроек без ключа security_mode (старая схема или устаревший кеш метаданных) — legacy, не strict.
+foreach ([
+    [[], 'legacy_compatible'],
+    [['security_mode' => null], 'strict'],
+    [['security_mode' => 'strict'], 'strict'],
+    [['security_mode' => 'legacy_compatible'], 'legacy_compatible'],
+] as [$row, $expected]) {
+    if (SecurityMode::ofSettings($row) !== $expected) {
+        throw new RuntimeException('ofSettings failed: ' . var_export($row, true));
     }
 }
 echo "PASS SecurityMode\n";

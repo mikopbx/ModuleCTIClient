@@ -149,10 +149,11 @@ class ModuleCTIClient extends ModulesModelsBase
     public ?string $tunnel_owner_id = '';
 
     /**
-     * @var string|null strict | legacy_compatible; strict по умолчанию и при неизвестном значении
-     * @Column(type='string', nullable=true, default='strict')
+     * @var string|null strict | legacy_compatible; legacy_compatible по умолчанию, strict — выбор администратора
+     * (неизвестное записанное значение SecurityMode::normalize трактует как strict)
+     * @Column(type='string', nullable=true, default='legacy_compatible')
      */
-    public ?string $security_mode = 'strict';
+    public ?string $security_mode = 'legacy_compatible';
 
     /**
      * Доверенные IP серверов и клиентов 1С в режиме совместимости.

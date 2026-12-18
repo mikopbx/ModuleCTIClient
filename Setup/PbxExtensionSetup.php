@@ -52,7 +52,7 @@ class PbxExtensionSetup extends PbxExtensionSetupBase
     public function installDB(): bool
     {
         // PT-1159: признаки обновления снимаем до createSettingsTableByModelsAnnotations(), которая
-        // добавляет колонку security_mode со значением по умолчанию strict.
+        // добавляет колонку security_mode (до этой версии — со значением по умолчанию strict).
         $probe         = $this->probeExistingSettings();
         $rowExisted    = $probe['rowExisted'];
         $hadModeColumn = $probe['hadModeColumn'];

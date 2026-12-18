@@ -417,13 +417,17 @@ class AmigoDaemons extends Injectable
      */
     private function generateNatsConf(): void
     {
-        $securityMode = SecurityMode::normalize($this->module_settings['security_mode'] ?? null);
+        $securityMode = SecurityMode::ofSettings($this->module_settings);
         $this->requireStrictBinaries();
-        if (!TlsCertificate::binarySupportsTls($this->dirs['binDir'] . '/' . self::SERVICE_GNATS)) {
+        $tlsBinary = TlsCertificate::binarySupportsTls($this->dirs['binDir'] . '/' . self::SERVICE_GNATS);
+        // Режим совместимости работает и со старым gnatsd без TLS, как до обновления.
+        if (!$tlsBinary && $securityMode === SecurityMode::STRICT) {
             throw new \RuntimeException('tls_binary_unsupported');
         }
         // Choose and validate the pair before the first config write or stop.
-        $this->prepareGnatsTlsCertificate();
+        if ($tlsBinary) {
+            $this->prepareGnatsTlsCertificate();
+        }
         $sessionsDir = "{$this->dirs['spoolDir']}/sessions";
         Util::mwMkdir($sessionsDir);
 
@@ -524,8 +528,10 @@ class AmigoDaemons extends Injectable
             $this->module_settings['legacy_1c_ips'] ?? '',
             function (): string { return $this->getManagerToken(); }
         );
-        if ($securityMode === SecurityMode::STRICT || TlsCertificate::binarySupportsTls($gnatsBinary)) {
-            $tlsCertificate = $this->prepareGnatsTlsCertificate();
+        // legacy_compatible без пригодной пары — без TLS-портов: старым клиентам они не нужны.
+        $tlsCertificate = $securityMode === SecurityMode::STRICT || TlsCertificate::binarySupportsTls($gnatsBinary)
+            ? $this->prepareGnatsTlsCertificate() : null;
+        if ($tlsCertificate !== null) {
             $config .= "https_port: 8298 \n";
             $config .= "tls_port: 4228 \n";
             $config .= 'tls { cert_file: "' . $tlsCertificate['cert'] . '"; key_file: "' . $tlsCertificate['key'] . '" }' . " \n";
@@ -4427,7 +4433,7 @@ class AmigoDaemons extends Injectable
      */
     private function generateCrmdConf(): void
     {
-        $securityMode = SecurityMode::normalize($this->module_settings['security_mode'] ?? null);
+        $securityMode = SecurityMode::ofSettings($this->module_settings);
         if ($securityMode === SecurityMode::STRICT) {
             BinaryCapabilities::requireStrict($this->dirs['binDir'] . '/' . self::SERVICE_CRM, self::SERVICE_CRM);
         }
@@ -4579,22 +4585,29 @@ class AmigoDaemons extends Injectable
     /** Автономный прокси не должен публиковать strict со старыми демонами. */
     private function requireStrictBinaries(): void
     {
-        $securityMode = SecurityMode::normalize($this->module_settings['security_mode'] ?? null);
+        $securityMode = SecurityMode::ofSettings($this->module_settings);
         if ($securityMode === SecurityMode::STRICT) {
             BinaryCapabilities::requireStrict($this->dirs['binDir'] . '/' . self::SERVICE_CRM, self::SERVICE_CRM);
             BinaryCapabilities::requireStrict($this->dirs['binDir'] . '/' . self::SERVICE_GNATS, self::SERVICE_GNATS);
         }
     }
 
-    /** @var array|null Выбранная пара на время одной генерации конфигурации. */
+    /** @var array|false|null Выбранная пара на время одной генерации (false — legacy без пары). */
     private $tlsPair = null;
 
     /**
      * Одна проверенная TLS-пара для HTTPS, NATS и HTTPS-прокси. Адрес CTI задаёт только администратор (пустой — допустим,
      * пока есть пригодная пара); его не выводят из запроса/PBXName. Нет пары и адреса — ожидаемое состояние настройки.
      */
-    private function prepareGnatsTlsCertificate(): array
+    private function prepareGnatsTlsCertificate(): ?array
     {
+        if ($this->tlsPair === false) {
+            return null;
+        }
+        if ($this->tlsPair === null
+            && (SecurityMode::ofSettings($this->module_settings) === SecurityMode::LEGACY)) {
+            return $this->prepareLegacyTlsCertificate();
+        }
         if ($this->tlsPair === null) {
             $address = (string)($this->module_settings['cti_tls_hostname'] ?? '');
             $pair = CtiTlsPair::prepare($address, CtiTlsPair::paths($this->dirs['moduleDir'], $this->dirs['confDir']),
@@ -4610,15 +4623,59 @@ class AmigoDaemons extends Injectable
     }
 
     /**
+     * Режим совместимости: сертификат и адрес не обязательны. Сначала настроенная пара (как в strict),
+     * иначе — самоподписанная пара модуля в <confDir>/tls-legacy (strict её не берёт), иначе null: службы
+     * стартуют без TLS-портов и proxyd. Код незавершённой настройки по-прежнему показывает панель.
+     */
+    private function prepareLegacyTlsCertificate(): ?array
+    {
+        $address = (string)($this->module_settings['cti_tls_hostname'] ?? '');
+        $code = null;
+        try {
+            $pair = CtiTlsPair::prepare($address, CtiTlsPair::paths($this->dirs['moduleDir'], $this->dirs['confDir']),
+                $this->dirs['moduleDir']);
+            $code = $pair['ok'] ? null : $pair['errorCode'];
+        } catch (\Throwable $e) {
+            $pair = ['ok' => false];
+            $code = 'tls_prepare_failed';
+        }
+        CtiTlsSetupPending::record($this->dirs['confDir'], $code);
+        if ($pair['ok']) {
+            return $this->tlsPair = ['cert' => $pair['certPath'], 'key' => $pair['keyPath']];
+        }
+        $dir = $this->dirs['confDir'] . '/tls-legacy';
+        $cert = $dir . '/cti.crt';
+        $key = $dir . '/cti.key';
+        $hostname = TlsCertificateInspector::normalizeEndpoint($address) ?? TlsCertificateInspector::normalizeEndpoint((string)gethostname());
+        if ((is_dir($dir) || @mkdir($dir, 0755, true)) && TlsCertificate::ensure($cert, $key, $hostname ?? '127.0.0.1', 0644)) {
+            Util::sysLogMsg(self::class, 'legacy_compatible: CTI certificate not configured (' . $code . '), using module self-signed certificate', LOG_WARNING);
+            return $this->tlsPair = ['cert' => $cert, 'key' => $key];
+        }
+        Util::sysLogMsg(self::class, 'legacy_compatible: CTI certificate not configured (' . $code . '), services start without TLS ports and proxyd', LOG_WARNING);
+        $this->tlsPair = false;
+        return null;
+    }
+
+    /** legacy_compatible и ни одной пары: proxyd (только HTTPS) не запускается. */
+    private function legacyWithoutTls(): bool
+    {
+        return (SecurityMode::ofSettings($this->module_settings) === SecurityMode::LEGACY)
+            && $this->prepareGnatsTlsCertificate() === null;
+    }
+
+    /**
      * Generate the configuration file for proxyd.
      */
     private function generateProxyConf(): void
     {
         $this->requireStrictBinaries();
         $tlsCertificate = $this->prepareGnatsTlsCertificate();
+        if ($tlsCertificate === null) {
+            return; // legacy без пары: proxyd не запускается (generateMonitordConf)
+        }
         $logDir = "{$this->dirs['logDir']}/" . self::SERVICE_PROXY;
         Util::mwMkdir($logDir);
-        $securityMode = SecurityMode::normalize($this->module_settings['security_mode'] ?? null);
+        $securityMode = SecurityMode::ofSettings($this->module_settings);
 
         $settings_proxy = [
             'max_tunnels' => 512,
@@ -4784,7 +4841,7 @@ class AmigoDaemons extends Injectable
         ];
         // proxyd tunnels only the client's 1C traffic (1C web publication and
         // the 1C collaboration server) — without CRM it stays off alongside crmd.
-        if ($this->isCrm1cEnabled()) {
+        if ($this->isCrm1cEnabled() && !$this->legacyWithoutTls()) {
             $daemons[] = [
                 'path' => "{$this->dirs['binDir']}/" . self::SERVICE_PROXY,
                 'args' => "-c {$this->dirs['confDir']}/proxy.json",

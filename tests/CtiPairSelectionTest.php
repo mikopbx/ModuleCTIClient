@@ -17,7 +17,10 @@ namespace MikoPBX\Common\Models {
     }
 }
 namespace MikoPBX\Core\System {
-    class Util { static function mwMkdir($dir, $user = null, $group = null) { if (!is_dir($dir)) { mkdir($dir, 0700, true); } } }
+    class Util {
+        static function mwMkdir($dir, $user = null, $group = null) { if (!is_dir($dir)) { mkdir($dir, 0700, true); } }
+        static function sysLogMsg($ident, $message, $level = null) { $GLOBALS['psSyslog'][] = $message; }
+    }
     class MikoPBXConfig { function getGeneralSettings($key) { return 'synthetic-license'; } }
     class Processes {
         static function getPidOfProcess($name) { return ''; }
@@ -285,11 +288,41 @@ $cases = array(
         $d = psDaemon($root . '/tlsbin-' . $n++, ''); psInstallPrevious($d->dirs['moduleDir'], psFixture($root));
         $p = new ReflectionProperty($d, 'module_settings'); $p->setAccessible(true); $s = $p->getValue($d); $s['security_mode'] = 'legacy_compatible'; $p->setValue($d, $s);
         file_put_contents($d->dirs['binDir'] . '/gnatsd-cti', 'security_mode');
+        // Режим совместимости со старым gnatsd работает как до обновления: без TLS-портов.
         $e = null; try { psInvoke($d, 'generateNatsConf'); } catch (RuntimeException $e) {}
-        psExpect($e !== null && get_class($e) === 'RuntimeException' && $e->getMessage() === 'tls_binary_unsupported' && !file_exists($d->dirs['confDir'] . '/nats.conf'), 'a binary without TLS never gets plaintext config');
+        $nats = (string)@file_get_contents($d->dirs['confDir'] . '/nats.conf');
+        psExpect($e === null && $nats !== '' && strpos($nats, 'tls_port') === false, 'legacy with a non-TLS binary starts without TLS ports');
+        $s['security_mode'] = 'strict'; $p->setValue($d, $s); unlink($d->dirs['confDir'] . '/nats.conf');
+        $e = null; try { psInvoke($d, 'generateNatsConf'); } catch (RuntimeException $e) {}
+        psExpect($e !== null && !file_exists($d->dirs['confDir'] . '/nats.conf'), 'strict with a non-TLS binary never gets plaintext config');
         $d = psDaemon($root . '/crm-' . $n++, ''); psInstallPrevious($d->dirs['moduleDir'], psFixture($root)); unlink($d->dirs['binDir'] . '/crmd');
         $e = null; try { psInvoke($d, 'generateProxyConf'); } catch (RuntimeException $e) {}
         psExpect($e !== null && !file_exists($d->dirs['confDir'] . '/proxy.json'), 'strict CRM readiness still required');
+    },
+    'legacyStartsWithoutAddressOrPair' => function () use ($root, &$n) {
+        $legacy = function ($d) {
+            $p = new ReflectionProperty($d, 'module_settings'); $p->setAccessible(true);
+            $s = $p->getValue($d); $s['security_mode'] = 'legacy_compatible'; $s['crm_type'] = '1c'; $p->setValue($d, $s);
+        };
+        // Обновление без адреса и пары: самоподписанная пара модуля, защищённый слот strict не трогается.
+        $d = psDaemon($root . '/legacy-' . $n++, ''); $legacy($d);
+        psGenerate($d);
+        list($cert, $key) = psPaths($d);
+        psExpect($cert === $d->dirs['confDir'] . '/tls-legacy/cti.crt' && $key === $d->dirs['confDir'] . '/tls-legacy/cti.key', 'legacy uses module self-signed pair: ' . $cert);
+        psExpect(!file_exists($d->dirs['confDir'] . '/tls/cti.crt'), 'strict protected slot untouched');
+        psExpect(\Modules\ModuleCTIClient\Lib\CtiTlsSetupPending::recorded($d->dirs['confDir']) === 'invalid_hostname', 'panel still shows the address step');
+        psExpect(psInvoke($d, 'legacyWithoutTls') === false, 'proxyd kept with fallback pair');
+        // Даже самоподписанную создать нельзя: службы всё равно стартуют, без TLS и proxyd.
+        $d = psDaemon($root . '/legacy-' . $n++, ''); $legacy($d);
+        file_put_contents($d->dirs['confDir'] . '/tls-legacy', 'not a directory');
+        psGenerate($d);
+        $nats = file_get_contents($d->dirs['confDir'] . '/nats.conf');
+        psExpect(strpos($nats, 'tls_port') === false && strpos($nats, 'security_mode: "legacy_compatible"') !== false, 'legacy without any pair: no TLS ports');
+        psExpect(!file_exists($d->dirs['confDir'] . '/proxy.json') && psInvoke($d, 'legacyWithoutTls') === true, 'proxyd skipped without a pair');
+        // strict без адреса — прежний отказ с кодом для панели, резервная пара не создаётся.
+        $d = psDaemon($root . '/legacy-' . $n++, '');
+        psPending(function () use ($d) { psInvoke($d, 'generateNatsConf'); }, 'invalid_hostname');
+        psExpect(!file_exists($d->dirs['confDir'] . '/tls-legacy'), 'strict never creates the fallback pair');
     },
     'ordinaryAmigoDaemonsHasNoPrivilegedTlsLifecycle' => function () {
         $source = file_get_contents(dirname(__DIR__) . '/Lib/AmigoDaemons.php');

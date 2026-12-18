@@ -100,7 +100,7 @@ return [
     'mod_cti_Legacy1cIps' => 'Trusted IP addresses for legacy 1C connections',
     'mod_cti_Legacy1cIpsHint' => 'Applies only in compatibility mode. Enter comma-separated direct IP addresses of 1C servers for messenger setup and of computers running the 1C client for receiving actions through the external component. Each address is trusted for both uses. Do not use shared NAT or proxy addresses.',
     'mod_cti_Legacy1cIpsInvalid' => 'Enter individual IPv4 or IPv6 addresses reachable from the PBX. Do not use local-only addresses, subnets, or hostnames.',
-    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. General daemon management is denied; spying remains available to legacy clients. Disabled by default on new installs; upgrades from versions without this switch keep it enabled.',
+    'mod_cti_LegacyClientsWarning' => 'Reduces security: shared authentication, commands without ownership checks, shared NATS replies, events and recordings are available to legacy clients. General daemon management is denied; spying remains available to legacy clients. Enabled by default: the administrator turns on strict mode after clients are updated.',
 
     // PT-1126: 1C integration
     'mod_cti_Integration1cTitle' => 'Access for the 1C client (PT4 extension)',
